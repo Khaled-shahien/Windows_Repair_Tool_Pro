@@ -1,0 +1,13 @@
+# Windows scripts must keep CRLF line endings (batch labels and PowerShell 5.1 depend on it).
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+*.ps1  text eol=crlf
+*.cs   text eol=crlf
+*.manifest text eol=crlf
+src/Version.txt text eol=crlf
+
+# Binary assets
+*.ico  binary
+*.jpg  binary
+*.png  binary
+*.exe  binary
