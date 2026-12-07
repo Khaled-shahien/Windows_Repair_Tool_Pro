@@ -68,7 +68,7 @@ if /i "%~1"=="--run" (
 if defined WRTP_GUI exit
 cls
 echo %CYAN%====================================================%RESET%
-echo %GREEN%            Windows Repair Tool Pro v1.8%RESET%
+echo %GREEN%            Windows Repair Tool Pro v1.9%RESET%
 echo %YELLOW%        Created By Eng / Khaled Shahien%RESET%
 echo %CYAN%====================================================%RESET%
 echo.
@@ -320,6 +320,7 @@ echo %GREEN%[5]%RESET% %GREEN%Smart Driver Install (detect ^& install missing dr
 echo %WHITE%[6]%RESET% Scan Devices for Missing Drivers
 echo %WHITE%[7]%RESET% Manufacturer Driver Tools (Dell, HP, Lenovo, ASUS...)
 echo %WHITE%[8]%RESET% Install Drivers from a Folder / USB (offline)
+echo %WHITE%[9]%RESET% Microsoft Surface Driver ^& Firmware Pack
 echo %RED%[0]%RESET% Back to Main Menu
 echo.
 set /p drv_choice=%YELLOW%Enter your choice: %RESET%
@@ -331,6 +332,7 @@ if "%drv_choice%"=="5" goto driver_smart_install
 if "%drv_choice%"=="6" goto driver_scan
 if "%drv_choice%"=="7" goto driver_vendor_tools
 if "%drv_choice%"=="8" goto driver_from_folder
+if "%drv_choice%"=="9" goto driver_surface
 if "%drv_choice%"=="0" goto menu
 goto menu_drivers
 
@@ -2164,6 +2166,12 @@ goto menu_drivers
 :driver_from_folder
 cls
 call :run_driver_engine folder
+call :safe_pause
+goto menu_drivers
+
+:driver_surface
+cls
+call :run_driver_engine surface
 call :safe_pause
 goto menu_drivers
 
@@ -4770,7 +4778,7 @@ echo %GREEN%                 About ^& Contact%RESET%
 echo %CYAN%====================================================%RESET%
 echo.
 echo %YELLOW%        Created By Eng / Khaled Shahien%RESET%
-echo %WHITE%Version:%RESET% 1.8 GUI Edition
+echo %WHITE%Version:%RESET% 1.9 GUI Edition
 echo.
 set "about_any="
 if defined C_WHATSAPP  set "about_any=1" & echo %GREEN%[1]%RESET% WhatsApp  : %C_WHATSAPP%

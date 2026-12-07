@@ -8,12 +8,13 @@
       - a Drivers folder on the USB stick / next to WinRTP.exe (offline, matched by Hardware ID)
       - Microsoft Windows Update driver catalog
       - the laptop maker's official driver tool (Dell, HP, Lenovo, ASUS, Acer, MSI, Intel ...)
+      - Microsoft Surface: the official driver & firmware .msi made for the exact model and Windows build
 
     Usage (run as Administrator):
-      powershell -ExecutionPolicy Bypass -File WinRTP-Drivers.ps1 -Action <scan|auto|windows-update|vendor|folder> [-Path <folder>]
+      powershell -ExecutionPolicy Bypass -File WinRTP-Drivers.ps1 -Action <scan|auto|windows-update|vendor|folder|surface> [-Path <folder>]
 #>
 param(
-    [ValidateSet('scan', 'auto', 'windows-update', 'vendor', 'folder')]
+    [ValidateSet('scan', 'auto', 'windows-update', 'vendor', 'folder', 'surface')]
     [string]$Action = 'scan',
     [string]$Path = ''
 )
@@ -430,6 +431,333 @@ function Install-WindowsUpdateDrivers([bool]$ask = $true) {
 }
 
 # ------------------------------------------------------------------
+# Microsoft Surface: official driver & firmware .msi for each model
+# Source of the model list: learn.microsoft.com/surface/manage-surface-driver-and-firmware-updates
+# Each Id is the Microsoft Download Center page (microsoft.com/download/details.aspx?id=<Id>).
+# Rx is matched against the normalized model name from Windows; Cpu narrows Intel / AMD / ARM variants.
+# Order matters: the first matching entry wins, so specific entries come first.
+# ------------------------------------------------------------------
+$SurfaceCatalog = @(
+    # Surface Laptop Go / Studio before the generic Surface Laptop entries
+    @{ Id = '105608'; Name = 'Surface Laptop Go 3';                               Rx = 'laptop go 3' }
+    @{ Id = '104251'; Name = 'Surface Laptop Go 2';                               Rx = 'laptop go 2' }
+    @{ Id = '102261'; Name = 'Surface Laptop Go';                                 Rx = 'laptop go$' }
+    @{ Id = '105610'; Name = 'Surface Laptop Studio 2';                           Rx = 'laptop studio 2' }
+    @{ Id = '103505'; Name = 'Surface Laptop Studio';                             Rx = 'laptop studio$' }
+    # Surface Laptop
+    @{ Id = '108884'; Name = 'Surface Laptop Ultra';                              Rx = 'laptop ultra' }
+    @{ Id = '108876'; Name = 'Surface Laptop 13-inch 2nd Edition (Snapdragon)';   Rx = 'laptop.*13.?inch.*2nd' }
+    @{ Id = '108705'; Name = 'Surface Laptop 8th Edition (Snapdragon)';           Rx = 'laptop.*8th'; Cpu = 'ARM' }
+    @{ Id = '108669'; Name = 'Surface Laptop for Business 8th Edition (Intel)';   Rx = 'laptop.*8th' }
+    @{ Id = '108198'; Name = 'Surface Laptop 13-inch 1st Edition (Snapdragon)';   Rx = 'laptop.*13.?inch'; Cpu = 'ARM' }
+    @{ Id = '108670'; Name = 'Surface Laptop 13-inch 1st Edition (Intel)';        Rx = 'laptop.*13.?inch' }
+    @{ Id = '108347'; Name = 'Surface Laptop 5G for Business 7th Edition (Intel)'; Rx = 'laptop.*(5g.*7th|7th.*5g)' }
+    @{ Id = '106120'; Name = 'Surface Laptop 7th Edition (Snapdragon)';           Rx = 'laptop.*7th'; Cpu = 'ARM' }
+    @{ Id = '108014'; Name = 'Surface Laptop for Business 7th Edition (Intel)';   Rx = 'laptop.*7th' }
+    @{ Id = '105946'; Name = 'Surface Laptop 6';                                  Rx = 'laptop 6' }
+    @{ Id = '104679'; Name = 'Surface Laptop 5';                                  Rx = 'laptop 5' }
+    @{ Id = '102923'; Name = 'Surface Laptop 4 (AMD)';                            Rx = 'laptop 4'; Cpu = 'AMD' }
+    @{ Id = '102924'; Name = 'Surface Laptop 4 (Intel)';                          Rx = 'laptop 4' }
+    @{ Id = '100428'; Name = 'Surface Laptop 3 (AMD)';                            Rx = 'laptop 3'; Cpu = 'AMD' }
+    @{ Id = '100429'; Name = 'Surface Laptop 3 (Intel)';                          Rx = 'laptop 3' }
+    @{ Id = '57515';  Name = 'Surface Laptop 2';                                  Rx = 'laptop 2' }
+    @{ Id = '55489';  Name = 'Surface Laptop';                                    Rx = 'laptop$' }
+    # Surface Pro
+    @{ Id = '108877'; Name = 'Surface Pro 12-inch 2nd Edition (Snapdragon)';      Rx = 'pro.*12.?inch.*2nd' }
+    @{ Id = '108199'; Name = 'Surface Pro 12-inch 1st Edition';                   Rx = 'pro.*12.?inch' }
+    @{ Id = '108706'; Name = 'Surface Pro 12th Edition (Snapdragon)';             Rx = 'pro.*12th'; Cpu = 'ARM' }
+    @{ Id = '108671'; Name = 'Surface Pro for Business 12th Edition (Intel)';     Rx = 'pro.*12th' }
+    @{ Id = '106119'; Name = 'Surface Pro 11th Edition (Snapdragon)';             Rx = 'pro.*11th'; Cpu = 'ARM' }
+    @{ Id = '108013'; Name = 'Surface Pro for Business 11th Edition (Intel)';     Rx = 'pro.*11th' }
+    @{ Id = '106292'; Name = 'Surface Pro 10 with 5G for Business';               Rx = 'pro 10.*5g' }
+    @{ Id = '105947'; Name = 'Surface Pro 10';                                    Rx = 'pro 10' }
+    @{ Id = '105941'; Name = 'Surface Pro 9 with 5G (SQ3)';                       Rx = 'pro 9'; Cpu = 'ARM' }
+    @{ Id = '104680'; Name = 'Surface Pro 9 (Intel)';                             Rx = 'pro 9' }
+    @{ Id = '103503'; Name = 'Surface Pro 8';                                     Rx = 'pro 8' }
+    @{ Id = '102633'; Name = 'Surface Pro 7+ and Surface Pro 7+ (LTE)';           Rx = 'pro 7(\+| ?plus)' }
+    @{ Id = '100419'; Name = 'Surface Pro 7';                                     Rx = 'pro 7' }
+    @{ Id = '57514';  Name = 'Surface Pro 6';                                     Rx = 'pro 6' }
+    @{ Id = '56278';  Name = 'Surface Pro 5 (LTE)';                               Rx = 'pro$'; Sku = '1807' }
+    @{ Id = '55484';  Name = 'Surface Pro 5 (Wi-Fi)';                             Rx = 'pro$'; Sku = '1796' }
+    @{ Id = '49498';  Name = 'Surface Pro 4';                                     Rx = 'pro 4' }
+    @{ Id = '38826';  Name = 'Surface Pro 3';                                     Rx = 'pro 3' }
+    @{ Id = '49042';  Name = 'Surface Pro 2';                                     Rx = 'pro 2' }
+    @{ Id = '49038';  Name = 'Surface Pro';                                       Rx = 'pro$' }
+    # Surface Book / Go / Studio / Surface 3
+    @{ Id = '101315'; Name = 'Surface Book 3';                                    Rx = 'book 3' }
+    @{ Id = '56261';  Name = 'Surface Book 2';                                    Rx = 'book 2' }
+    @{ Id = '49497';  Name = 'Surface Book';                                      Rx = 'book$' }
+    @{ Id = '105609'; Name = 'Surface Go 4';                                      Rx = 'go 4' }
+    @{ Id = '103504'; Name = 'Surface Go 3';                                      Rx = 'go 3' }
+    @{ Id = '101304'; Name = 'Surface Go 2';                                      Rx = 'go 2' }
+    @{ Id = '57601';  Name = 'Surface Go (LTE)';                                  Rx = 'surface go$'; Sku = 'LTE' }
+    @{ Id = '57439';  Name = 'Surface Go (Wi-Fi)';                                Rx = 'surface go$' }
+    @{ Id = '104681'; Name = 'Surface Studio 2+';                                 Rx = 'studio 2(\+| ?plus)' }
+    @{ Id = '57593';  Name = 'Surface Studio 2';                                  Rx = 'studio 2' }
+    @{ Id = '54311';  Name = 'Surface Studio';                                    Rx = 'surface studio$' }
+    @{ Id = '49040';  Name = 'Surface 3 (Wi-Fi)';                                 Rx = 'surface 3$' }
+)
+
+function Get-CpuKind {
+    if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') { return 'ARM' }
+    $id = [string]$env:PROCESSOR_IDENTIFIER
+    if ($id -match 'AuthenticAMD|AMD') { return 'AMD' }
+    if ($id -match 'ARMv8|Qualcomm|Snapdragon') { return 'ARM' }
+    return 'Intel'
+}
+
+function Get-SurfaceModel([string]$model, [string]$sku) {
+    $norm = ($model.ToLower() -replace '[,()]', ' ' -replace '\bfor business\b', '' -replace '\s+', ' ').Trim()
+    if ($norm -notmatch '^surface') { return $null }
+    $cpu = Get-CpuKind
+    foreach ($e in $SurfaceCatalog) {
+        if ($norm -notmatch $e.Rx) { continue }
+        if ($e.Cpu -and $e.Cpu -ne $cpu) { continue }
+        if ($e.Sku -and ([string]$sku) -notmatch [regex]::Escape($e.Sku)) { continue }
+        return $e
+    }
+    return $null
+}
+
+function Get-WinBuild {
+    try { return [int](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction Stop).CurrentBuildNumber } catch { return [Environment]::OSVersion.Version.Build }
+}
+
+# Picks the .msi made for this Windows: same Windows 10/11 family, the highest build not newer than this PC
+function Select-SurfaceMsi([string[]]$names, [int]$build) {
+    $win = 10
+    if ($build -ge 22000) { $win = 11 }
+    $items = @()
+    foreach ($n in $names) {
+        $file = Split-Path -Leaf $n
+        if ($file -match '_Win(10|11)_(\d{5})_([\d\.]+)\.msi$') {
+            $items += [pscustomobject]@{ Path = $n; File = $file; Win = [int]$Matches[1]; Build = [int]$Matches[2]; Ver = $Matches[3] }
+        }
+    }
+    if ($items.Count -eq 0) { return $null }
+    $sameWin = @($items | Where-Object { $_.Win -eq $win })
+    if ($sameWin.Count -eq 0) { $sameWin = $items }
+    $fit = @($sameWin | Where-Object { $_.Build -le $build })
+    if ($fit.Count -eq 0) { $fit = $sameWin }
+    $verKey = { $v = $_.Ver; try { [version]$v } catch { [version]'0.0' } }
+    return ($fit | Sort-Object Build, @{ Expression = $verKey } -Descending | Select-Object -First 1)
+}
+
+function Get-SurfaceMsiLinks([string]$id) {
+    $url = 'https://www.microsoft.com/en-us/download/details.aspx?id=' + $id
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $r = Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec 60
+        $links = @([regex]::Matches($r.Content, 'https://download\.microsoft\.com/download/[^"''\\\s<>]+\.msi') | ForEach-Object { $_.Value } | Select-Object -Unique)
+        return $links
+    } catch {
+        Write-Line ('[X] Could not read the Microsoft download page: ' + $_.Exception.Message) 'Red'
+        return @()
+    }
+}
+
+function Get-SurfaceSaveFolder($entry) {
+    foreach ($f in @(Get-DriverFolders)) {
+        $t = Join-Path $f ('Surface\' + $entry.Id)
+        try { New-Item -ItemType Directory -Force -Path $t -ErrorAction Stop | Out-Null; return $t } catch { }
+    }
+    $t = Join-Path $env:TEMP ('WinRTP\Surface\' + $entry.Id)
+    New-Item -ItemType Directory -Force -Path $t | Out-Null
+    return $t
+}
+
+# File name prefix Microsoft uses, e.g. 'Surface Laptop 7th Edition (Snapdragon)' -> SurfaceLaptop7
+function Get-SurfacePrefix($entry) {
+    $n = $entry.Name -replace '\(.*?\)', '' -replace ' and Surface.*$', '' -replace ' for Business', '' -replace ' with 5G.*$', ''
+    $n = $n -replace '(\d+)(st|nd|rd|th) Edition', '$1'
+    return ($n -replace '[^A-Za-z0-9]', '')
+}
+
+function Find-LocalSurfaceMsi($entry) {
+    # The file name starts with the model without spaces, e.g. SurfaceLaptop4_Intel_Win11_...
+    $prefix = Get-SurfacePrefix $entry
+    $dirs = @(Get-DriverFolders)
+    $dl = Join-Path $env:USERPROFILE 'Downloads'
+    if (Test-Path -LiteralPath $dl) { $dirs += $dl }
+    $dirs += (Join-Path $env:TEMP 'WinRTP')
+    $found = @()
+    foreach ($d in $dirs) {
+        if (-not (Test-Path -LiteralPath $d)) { continue }
+        $found += @(Get-ChildItem -LiteralPath $d -Filter ($prefix + '_*.msi') -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+        # packs saved by WinRTP are kept in Surface\<download id>
+        $own = Join-Path $d ('Surface\' + $entry.Id)
+        if (Test-Path -LiteralPath $own) { $found += @(Get-ChildItem -LiteralPath $own -Filter '*.msi' -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }) }
+    }
+    return @($found | Select-Object -Unique)
+}
+
+function Save-File([string]$url, [string]$target) {
+    Write-Line ('   From: ' + $url) 'DarkGray'
+    Write-Line ('   To  : ' + $target) 'DarkGray'
+    try {
+        Import-Module BitsTransfer -ErrorAction Stop
+        Start-BitsTransfer -Source $url -Destination $target -DisplayName 'WinRTP Surface driver pack' -Description (Split-Path -Leaf $target) -ErrorAction Stop
+        return $true
+    } catch {
+        Write-Line ('   BITS download failed (' + $_.Exception.Message + '), trying a direct download...') 'DarkYellow'
+    }
+    try {
+        $ProgressPreference = 'SilentlyContinue'
+        Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $target -TimeoutSec 7200
+        return $true
+    } catch {
+        Write-Line ('[X] Download failed: ' + $_.Exception.Message) 'Red'
+        if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue }
+        return $false
+    }
+}
+
+function Install-SurfaceMsi([string]$msi) {
+    Write-Step ('Installing ' + (Split-Path -Leaf $msi) + ' ...')
+    Write-Line '   Keep the charger connected. The screen may flicker while drivers and firmware install.' 'Yellow'
+    $log = Join-Path $env:TEMP ('WinRTP-Surface-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
+    $p = Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', ('"' + $msi + '"'), '/passive', '/norestart', '/l*v', ('"' + $log + '"')) -Wait -PassThru
+    switch ($p.ExitCode) {
+        0       { Write-Line '[OK] Surface drivers and firmware installed.' 'Green' }
+        3010    { Write-Line '[OK] Installed. Restart the PC to finish (firmware updates run during the restart).' 'Green'; $script:NeedsRestart = $true }
+        1602    { Write-Line '[!] Installation was cancelled.' 'Yellow' }
+        1638    { Write-Line '[OK] This version (or a newer one) is already installed.' 'Green' }
+        default { Write-Line ('[X] msiexec finished with code ' + $p.ExitCode + '. Log: ' + $log) 'Red' }
+    }
+    return ($p.ExitCode -eq 0 -or $p.ExitCode -eq 3010 -or $p.ExitCode -eq 1638)
+}
+
+# Downloads (or reuses) the right .msi for a model; installs it when $install is set
+function Invoke-SurfacePack($entry, [bool]$install, [bool]$forThisPC) {
+    $build = Get-WinBuild
+    Write-Line ''
+    Write-Line ('Model   : ' + $entry.Name) 'White'
+    if ($forThisPC) { Write-Line ('Windows : build ' + $build) 'White' }
+
+    $local = @(Find-LocalSurfaceMsi $entry)
+    if ($local.Count -gt 0 -and $forThisPC) {
+        $best = Select-SurfaceMsi $local $build
+        if ($best) {
+            Write-Line ('[OK] Driver pack already on this PC / USB: ' + $best.Path) 'Green'
+            $a = Read-Choice 'Use this file (no download needed)? [Y/N]:'
+            if (Test-Yes $a $true) {
+                if ($install) { [void](Install-SurfaceMsi $best.Path) }
+                return
+            }
+        }
+    }
+
+    Write-Step 'Reading the official Microsoft download page...'
+    $links = @(Get-SurfaceMsiLinks $entry.Id)
+    if ($links.Count -eq 0) {
+        Write-Line '[!] No .msi link was found (no internet, or the page is busy). Opening the page in the browser:' 'Yellow'
+        Write-Line '    download the file whose name has your Windows build, then run this tool again.' 'Yellow'
+        Start-Process ('https://www.microsoft.com/download/details.aspx?id=' + $entry.Id)
+        return
+    }
+    Write-Line ('   ' + $links.Count + ' package(s) on the page:') 'Gray'
+    foreach ($l in $links) { Write-Line ('     ' + (Split-Path -Leaf $l)) 'DarkGray' }
+
+    if ($forThisPC) {
+        $best = Select-SurfaceMsi $links $build
+    } else {
+        # Preparing a USB stick for another device: ask which Windows it runs
+        $w = Read-Choice 'Which Windows is on that device? [1] Windows 11 (default)  [2] Windows 10:'
+        $b = 26100
+        if ($w -eq '2') { $b = 19045 }
+        $best = Select-SurfaceMsi $links $b
+    }
+    if (-not $best) {
+        Write-Line '[!] Could not pick a package automatically. Opening the page in the browser.' 'Yellow'
+        Start-Process ('https://www.microsoft.com/download/details.aspx?id=' + $entry.Id)
+        return
+    }
+    Write-Line ''
+    Write-Line ('Best match: ' + $best.File) 'Cyan'
+    $folder = Get-SurfaceSaveFolder $entry
+    $target = Join-Path $folder $best.File
+    if (Test-Path -LiteralPath $target) {
+        Write-Line ('   Already downloaded: ' + $target) 'Green'
+    } else {
+        $a = Read-Choice 'Download it now? (Surface packs are usually 300 MB - 1.5 GB) [Y/N]:'
+        if (-not (Test-Yes $a $true)) { return }
+        Write-Step 'Downloading...'
+        if (-not (Save-File $best.Path $target)) { return }
+        Write-Line ('[OK] Saved: ' + $target) 'Green'
+    }
+    if ($install) { [void](Install-SurfaceMsi $target) }
+    else { Write-Line 'The file is ready. On the Surface, open WinRTP > Drivers > Surface Driver Pack and it will be used without internet.' 'Green' }
+}
+
+function Select-SurfaceFromList {
+    Write-Line ''
+    $i = 1
+    foreach ($e in $SurfaceCatalog) { Write-Line (('[' + $i + ']').PadRight(6) + $e.Name) 'Cyan'; $i++ }
+    $c = Read-Choice 'Model number (0 = cancel):'
+    if ($c -match '^\d+$') {
+        $n = [int]$c
+        if ($n -ge 1 -and $n -le $SurfaceCatalog.Count) { return $SurfaceCatalog[$n - 1] }
+    }
+    return $null
+}
+
+function Show-SurfaceMenu {
+    $cs = Get-CimInstance Win32_ComputerSystem
+    $model = ([string]$cs.Model).Trim()
+    $sku = ([string]$cs.SystemSKUNumber).Trim()
+    $entry = Get-SurfaceModel $model $sku
+    while ($true) {
+        Write-Line ''
+        if ($entry) {
+            Write-Line ('This device: ' + $model + '   ->   ' + $entry.Name + '  (' + (Get-CpuKind) + ')') 'White'
+        } elseif ($model -match '^Surface') {
+            Write-Line ('This device: ' + $model + ' (no dedicated driver pack in the list; use Windows Update)') 'Yellow'
+        } else {
+            Write-Line ('This device is not a Surface (' + $model + '). You can still prepare a USB stick for one.') 'Gray'
+        }
+        Write-Rule
+        if ($entry) { Write-Line '[1] Install the official driver & firmware pack for THIS Surface (recommended)' 'Green' }
+        Write-Line '[2] Download the pack for another Surface model (to the USB Drivers folder)' 'Cyan'
+        Write-Line '[3] Install a Surface .msi file I already have' 'Cyan'
+        Write-Line '[4] Open the official Microsoft download page' 'Cyan'
+        Write-Line '[0] Done' 'Red'
+        Write-Rule
+        $c = Read-Choice 'Choose:'
+        switch ($c) {
+            '1' { if ($entry) { Invoke-SurfacePack $entry $true $true } }
+            '2' { $e = Select-SurfaceFromList; if ($e) { Invoke-SurfacePack $e $false $false } }
+            '3' {
+                $msi = ''
+                try {
+                    Add-Type -AssemblyName System.Windows.Forms
+                    $dlg = New-Object System.Windows.Forms.OpenFileDialog
+                    $dlg.Filter = 'Surface driver pack (*.msi)|*.msi'
+                    $dlg.Title = 'Select the Surface .msi file'
+                    if ($dlg.ShowDialog() -eq 'OK') { $msi = $dlg.FileName }
+                } catch { $msi = (Read-Choice 'Path of the .msi file:').Trim('"') }
+                if ($msi -and (Test-Path -LiteralPath $msi)) {
+                    if ($entry) {
+                        $pre = Get-SurfacePrefix $entry
+                        if ((Split-Path -Leaf $msi) -notlike ($pre + '_*')) {
+                            Write-Line ('[!] This file does not look like the pack for ' + $entry.Name + '.') 'Red'
+                            $a = Read-Choice 'Install it anyway? [Y/N]:'
+                            if (-not (Test-Yes $a $false)) { continue }
+                        }
+                    }
+                    [void](Install-SurfaceMsi $msi)
+                }
+            }
+            '4' {
+                if ($entry) { Start-Process ('https://www.microsoft.com/download/details.aspx?id=' + $entry.Id) }
+                else { Start-Process 'https://learn.microsoft.com/surface/manage-surface-driver-and-firmware-updates' }
+            }
+            '0' { return }
+            ''  { return }
+        }
+    }
+}
+
+# ------------------------------------------------------------------
 # Laptop maker / chip maker official tools
 # ------------------------------------------------------------------
 function Get-VendorOptions($pc) {
@@ -469,7 +797,7 @@ function Get-VendorOptions($pc) {
         'Samsung'   { $o += @{ Name = 'Open Samsung PC support page'; Url = 'https://www.samsung.com/support/' } }
         'Huawei'    { $o += @{ Name = 'Open Huawei PC support page'; Url = 'https://consumer.huawei.com/en/support/' } }
         'Dynabook'  { $o += @{ Name = 'Open Dynabook (Toshiba) support page'; Url = 'https://support.dynabook.com/' } }
-        'Microsoft' { $o += @{ Name = 'Open Surface drivers and firmware page'; Url = 'https://support.microsoft.com/surface' } }
+        'Microsoft' { $o += @{ Name = 'Surface driver & firmware pack (official .msi for this exact model)'; Action = 'surface' } }
         'Gigabyte'  { $o += @{ Name = 'Open Gigabyte support page'; Url = 'https://www.gigabyte.com/Support' } }
     }
     if ($pc.CpuVendor -eq 'Intel' -or $pc.Gpus -contains 'Intel') {
@@ -481,6 +809,7 @@ function Get-VendorOptions($pc) {
 }
 
 function Install-VendorTool($opt) {
+    if ($opt.Action -eq 'surface') { Show-SurfaceMenu; return }
     if ($opt.Url) {
         Write-Line ('Opening ' + $opt.Url) 'Cyan'
         Start-Process $opt.Url
@@ -514,6 +843,7 @@ function Show-VendorMenu($pc) {
         foreach ($op in $opts) {
             $how = '[page]'
             if ($op.Id) { $how = '[install]' }
+            if ($op.Action) { $how = '[run]' }
             Write-Line ('[' + $i + '] ' + $how.PadRight(10) + $op.Name) 'Cyan'
             $i++
         }
@@ -560,6 +890,11 @@ switch ($Action) {
         $pc = Get-PCInfo @(Get-ProblemDevices)
         Show-PCHeader $pc
         Show-VendorMenu $pc
+    }
+
+    'surface' {
+        Write-Title 'Driver Center - Microsoft Surface Driver & Firmware Pack'
+        Show-SurfaceMenu
     }
 
     'folder' {
@@ -618,7 +953,20 @@ switch ($Action) {
             }
         }
 
-        # 3) Microsoft Windows Update
+        # 3) Microsoft Surface: the model's official driver & firmware pack
+        $surf = $null
+        if ($pc.Brand -eq 'Microsoft') {
+            $csx = Get-CimInstance Win32_ComputerSystem
+            $surf = Get-SurfaceModel ([string]$csx.Model) ([string]$csx.SystemSKUNumber)
+        }
+        if ($surf) {
+            Write-Line ''
+            Write-Line ('Surface detected - official driver & firmware pack for ' + $surf.Name) 'Magenta'
+            $a = Read-Choice 'Install the official Surface pack (recommended for Surface devices)? [Y/N]:'
+            if (Test-Yes $a $true) { Invoke-SurfacePack $surf $true $true; Invoke-DeviceRescan }
+        }
+
+        # 4) Microsoft Windows Update
         Write-Line ''
         Write-Line 'Step 3 of 3 - Microsoft Windows Update driver catalog' 'Magenta'
         [void](Install-WindowsUpdateDrivers $true)

@@ -15,8 +15,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("Eng / Khaled Shahien")]
 [assembly: AssemblyProduct("WinRTP - Windows Repair Tool Pro")]
 [assembly: AssemblyCopyright("(c) 2026 Eng / Khaled Shahien")]
-[assembly: AssemblyVersion("1.8.0.0")]
-[assembly: AssemblyFileVersion("1.8.0.0")]
+[assembly: AssemblyVersion("1.9.0.0")]
+[assembly: AssemblyFileVersion("1.9.0.0")]
 
 static class WinRtpLauncher
 {

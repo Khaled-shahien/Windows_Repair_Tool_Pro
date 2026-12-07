@@ -1,7 +1,7 @@
 # Windows Repair Tool Pro
 
 Windows Repair Tool Pro (WinRTP) is a Windows maintenance toolkit that gathers
-149 repair, cleanup, disk, network, driver, app and tweak tools behind one
+150 repair, cleanup, disk, network, driver, app and tweak tools behind one
 modern Arabic/English desktop interface. It also shows a detailed report of the
 PC's hardware and software, and ships as a single `WinRTP.exe` that runs
 directly from a USB stick.
@@ -24,7 +24,7 @@ Captured from the running app on Windows 11.
 
 ## Features
 
-- 149 tools in 11 categories: Optimize OS, Disk, Advanced, Repair, Security &
+- 150 tools in 11 categories: Optimize OS, Disk, Advanced, Repair, Security &
   Privacy, Drivers, Apps (Winget), Maintenance, User Accounts, Tweaks, and
   Windows & Office (activation with your own keys only)
 - Driver Center: finds every device with a missing or faulty driver and
@@ -32,6 +32,10 @@ Captured from the running app on Windows 11.
   `Drivers` folder on the USB stick (matched by Hardware ID, works offline),
   then from Microsoft Windows Update, and finally through the laptop maker's
   official tool (Dell, HP, Lenovo, ASUS, Acer, MSI, Intel, NVIDIA, AMD)
+- Microsoft Surface driver & firmware packs: detects the exact Surface model
+  (Laptop, Laptop Go, Laptop Studio, Pro, Book, Go, Studio; Intel, AMD and
+  Snapdragon variants) and installs the official `.msi` that matches the
+  Windows build, or downloads it to the USB stick for another device
 - Detailed device specifications: system and motherboard, CPU, every RAM
   module, drives with health and temperature, GPUs, displays, sound card,
   network and Wi-Fi adapters, battery, Windows, security, and other devices,
@@ -126,8 +130,8 @@ source is in this repository for review.
 
 ## Project status
 
-Version 1.8 adds the Driver Center (detect devices without a driver and
-install the right ones). See
+Version 1.9 adds official Microsoft Surface driver & firmware packs to the
+Driver Center, which arrived in 1.8. See
 [docs/USER_GUIDE_AR.md](docs/USER_GUIDE_AR.md) for the detailed Arabic guide and
 [CONTRIBUTING.md](CONTRIBUTING.md) to report bugs or propose changes.
 

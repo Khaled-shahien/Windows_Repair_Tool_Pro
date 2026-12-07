@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/Version-1.8-blue?style=flat-square">
+  <img alt="Version" src="https://img.shields.io/badge/Version-1.9-blue?style=flat-square">
   <img alt="Windows" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?style=flat-square&logo=windows11&logoColor=white">
   <img alt="Batch" src="https://img.shields.io/badge/Batch%20%2B%20PowerShell-Tool-4D4D4D?style=flat-square">
   <img alt="Administrator" src="https://img.shields.io/badge/Admin-Required-orange?style=flat-square">
@@ -215,6 +215,9 @@
 
   ويعرض عليك إنشاء نقطة استعادة قبل البدء.
 - **أدوات الشركة المصنعة:** يتعرف على ماركة الجهاز (Dell, HP, Lenovo, ASUS, Acer, MSI وغيرها) وعلى Intel و NVIDIA و AMD، ويثبت الأداة الرسمية عبر Winget أو Microsoft Store، أو يفتح صفحة التعريفات الرسمية (لأجهزة Dell تفتح صفحة جهازك مباشرة بالـ Service Tag).
+- **حزمة تعريفات Surface:** لأجهزة Microsoft Surface (كل موديلات Surface Laptop و Laptop Go و Laptop Studio و Pro و Book و Go و Studio). يتعرف البرنامج على الموديل بالضبط، وعلى نوع المعالج (Intel أو AMD أو Snapdragon)، ويقرأ صفحة التحميل الرسمية من مايكروسوفت ويختار ملف `.msi` المناسب لإصدار ويندوز على الجهاز، ثم يحمّله ويثبته (التعريفات والـ Firmware معًا). مثال: على Surface Laptop 4 (Intel) بويندوز 11 يختار `SurfaceLaptop4_Intel_Win11_22631_...msi`.
+  - يمكنك أيضًا **تحميل حزمة موديل آخر** إلى فولدر `Drivers\Surface` على الفلاشة، وعند تشغيل البرنامج على جهاز الـ Surface يستخدمها بدون إنترنت.
+  - أو تثبيت ملف `.msi` حمّلته بنفسك، مع تنبيه إذا كان الملف لا يخص هذا الموديل.
 - **التثبيت من فولدر أو فلاشة:** اختر فولدر التعريفات (أو اتركه يكتشف فولدر Drivers تلقائيًا)، فيثبت التعريفات المطابقة فقط، ويمكنك اختيار إضافة كل التعريفات إن لم يجد تطابقًا.
 
 > 💡 لتجهيز فلاشة تعريفات: ضع فولدر اسمه `Drivers` بجوار `WinRTP.exe` وانسخ بداخله التعريفات بعد فك ضغطها (ملفات `.inf`)، مثل Backup التعريفات الذي يصنعه البرنامج من جهاز آخر بنفس الموديل.

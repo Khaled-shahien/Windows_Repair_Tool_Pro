@@ -33,7 +33,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 $AppRoot   = Split-Path -Parent $PSCommandPath
 $BatPath   = Join-Path $AppRoot 'WindowsRepairToolPro.bat'
 $AvatarPath = Join-Path $AppRoot 'assets\avatar.jpg'
-$Version   = '1.8'
+$Version   = '1.9'
 $CreatedBy = 'Created By Eng / Khaled Shahien'
 
 # ==================================================================
@@ -131,6 +131,7 @@ $Str = @{
         DrvMakerAny   = 'Maker tools'
         DrvFolder     = 'From USB folder'
         DrvWU         = 'Windows Update'
+        DrvSurface    = 'Surface driver pack'
         DrvCode       = 'Problem code {0}'
         DrvSources    = 'Sources, in order: drivers already on this PC, a Drivers folder on the USB stick, Microsoft Windows Update, then the maker''s official tool.'
         DrvFolderFound= 'Drivers folder found: {0}'
@@ -210,6 +211,7 @@ $Str = @{
         DrvMakerAny   = 'أدوات الشركة المصنعة'
         DrvFolder     = 'من فولدر الفلاشة'
         DrvWU         = 'Windows Update'
+        DrvSurface    = 'حزمة تعريفات Surface'
         DrvCode       = 'كود المشكلة {0}'
         DrvSources    = 'مصادر التعريفات بالترتيب: التعريفات الموجودة على الجهاز، ثم فولدر Drivers على الفلاشة، ثم Windows Update من مايكروسوفت، ثم الأداة الرسمية للشركة المصنعة.'
         DrvFolderFound= 'تم العثور على فولدر تعريفات: {0}'
@@ -326,6 +328,7 @@ Add-Tool drivers driver_smart_install        1 'Smart Driver Install'           
 Add-Tool drivers driver_scan                 0 'Scan for Missing Drivers'       'فحص القطع الناقصة تعريف'      'Lists devices with a missing or faulty driver and their Hardware IDs.'      'يعرض القطع التي ينقصها تعريف أو بها مشكلة مع الـ Hardware ID.'
 Add-Tool drivers driver_vendor_tools         0 'Manufacturer Driver Tools'      'أدوات الشركة المصنعة'         'Detects Dell, HP, Lenovo, ASUS, Acer, MSI, Intel... and installs their official updater.' 'يتعرف على Dell و HP و Lenovo و ASUS و Acer و MSI و Intel ويثبت أداة التعريفات الرسمية.'
 Add-Tool drivers driver_from_folder          1 'Install Drivers from USB Folder' 'تثبيت التعريفات من الفلاشة'  'Offline: installs only the drivers that match your devices from a folder.' 'بدون إنترنت: يثبت من فولدر التعريفات المطابقة لقطع جهازك فقط.'
+Add-Tool drivers driver_surface              1 'Surface Driver & Firmware Pack' 'حزمة تعريفات Surface'      'Detects the Surface model and installs Microsoft''s official .msi made for it and your Windows build.' 'يتعرف على موديل Surface ويثبت ملف التعريفات الرسمي (.msi) الخاص به وبإصدار ويندوز.'
 Add-Tool drivers driver_updater              1 'Windows Update Drivers'         'تعريفات Windows Update'       'Finds and installs drivers from Microsoft Windows Update.'   'يبحث عن التعريفات في Windows Update من مايكروسوفت ويثبتها.'
 Add-Tool drivers backup_drivers              0 'Backup All Drivers'             'نسخ احتياطي لكل التعريفات'    'Exports every installed driver to a folder.'                 'يصدّر كل التعريفات المثبتة إلى مجلد.'
 Add-Tool drivers restore_drivers             1 'Restore Drivers from Backup'    'استعادة التعريفات'            'Installs drivers from a previous backup.'                    'يثبت التعريفات من نسخة احتياطية سابقة.'
@@ -719,7 +722,7 @@ function CatSub($c)  { if ($script:Lang -eq 'ar') { $c.arSub } else { $c.enSub }
         </Grid.RowDefinitions>
 
         <Grid Grid.Row="0">
-          <TextBlock x:Name="TitleBarText" Text="Windows Repair Tool Pro v1.8  ·  Created By Eng / Khaled Shahien" Foreground="#5F6887" FontSize="11.5"
+          <TextBlock x:Name="TitleBarText" Text="Windows Repair Tool Pro v1.9  ·  Created By Eng / Khaled Shahien" Foreground="#5F6887" FontSize="11.5"
                      VerticalAlignment="Center" Margin="32,0,0,0"/>
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" FlowDirection="LeftToRight">
             <Button x:Name="BtnMin" Style="{StaticResource WinBtn}" Content="&#xE921;"/>
@@ -1873,7 +1876,7 @@ try {
         'Samsung'          { $r.Brand = 'Samsung'; break }
         'Huawei|HONOR'     { $r.Brand = 'Huawei'; break }
         'Toshiba|Dynabook' { $r.Brand = 'Dynabook'; break }
-        'Microsoft'        { $r.Brand = 'Surface'; break }
+        'Microsoft'        { if ($r.Model -match '^Surface') { $r.Brand = 'Surface' }; break }
         'Gigabyte'         { $r.Brand = 'Gigabyte'; break }
     }
     $enc = Get-CimInstance Win32_SystemEnclosure -ErrorAction SilentlyContinue
@@ -2116,9 +2119,11 @@ function New-DriverPanel {
     $acts = New-Object Windows.Controls.WrapPanel
     $acts.Margin = Thk 0 14 0 0
     [void]$acts.Children.Add((New-DrvButton 0xE945 (T 'DrvSmart') 'driver_smart_install' $true))
+    $isSurface = ($d -and $d.Ok -and $d.Brand -eq 'Surface')
+    if ($isSurface) { [void]$acts.Children.Add((New-DrvButton 0xE7F8 (T 'DrvSurface') 'driver_surface' $true)) }
     $mk = T 'DrvMakerAny'
     if ($d -and $d.Ok -and $d.Brand) { $mk = (T 'DrvMaker') -f $d.Brand }
-    [void]$acts.Children.Add((New-DrvButton 0xE7F8 $mk 'driver_vendor_tools'))
+    if (-not $isSurface) { [void]$acts.Children.Add((New-DrvButton 0xE7F8 $mk 'driver_vendor_tools')) }
     [void]$acts.Children.Add((New-DrvButton 0xE88E (T 'DrvFolder') 'driver_from_folder'))
     [void]$acts.Children.Add((New-DrvButton 0xE895 (T 'DrvWU') 'driver_updater'))
     [void]$sp.Children.Add($acts)
