@@ -9,12 +9,13 @@
       - Microsoft Windows Update driver catalog
       - the laptop maker's official driver tool (Dell, HP, Lenovo, ASUS, Acer, MSI, Intel ...)
       - Microsoft Surface: the official driver & firmware .msi made for the exact model and Windows build
+      - Official full install per maker: Dell Command | Update, HP Image Assistant, Lenovo System Update
 
     Usage (run as Administrator):
-      powershell -ExecutionPolicy Bypass -File WinRTP-Drivers.ps1 -Action <scan|auto|windows-update|vendor|folder|surface> [-Path <folder>]
+      powershell -ExecutionPolicy Bypass -File WinRTP-Drivers.ps1 -Action <scan|auto|windows-update|vendor|folder|surface|oem> [-Path <folder>]
 #>
 param(
-    [ValidateSet('scan', 'auto', 'windows-update', 'vendor', 'folder', 'surface')]
+    [ValidateSet('scan', 'auto', 'windows-update', 'vendor', 'folder', 'surface', 'oem')]
     [string]$Action = 'scan',
     [string]$Path = ''
 )
@@ -758,6 +759,234 @@ function Show-SurfaceMenu {
 }
 
 # ------------------------------------------------------------------
+# Official full driver install, per laptop maker
+#   Dell   : Dell Command | Update CLI (dcu-cli.exe)            - fully automatic
+#   HP     : HP Image Assistant (HPImageAssistant.exe)          - fully automatic (HP business models)
+#   Lenovo : Lenovo System Update (tvsu.exe)                    - automatic (Think* models)
+#   Surface: Microsoft driver & firmware .msi for the model    - fully automatic
+#   Others : Windows Update (drivers published by the maker) + the maker's own app / support page
+# Everything comes from the maker's own servers. Logs go to C:\ProgramData\WinRTP\Logs.
+# ------------------------------------------------------------------
+$OemLogDir = Join-Path $env:ProgramData 'WinRTP\Logs'
+
+function Get-OemLog([string]$name) {
+    New-Item -ItemType Directory -Force -Path $OemLogDir -ErrorAction SilentlyContinue | Out-Null
+    return (Join-Path $OemLogDir ($name + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log'))
+}
+
+function Find-FirstFile([string[]]$paths) {
+    foreach ($p in $paths) { if ($p -and (Test-Path -LiteralPath $p -PathType Leaf)) { return $p } }
+    return ''
+}
+
+function Install-WingetPackage([string]$id, [string]$source = 'winget') {
+    if (-not (Get-Command winget.exe -ErrorAction SilentlyContinue)) {
+        Write-Line '[X] Winget (App Installer) is not available on this PC.' 'Red'
+        return $false
+    }
+    Write-Step ('Installing ' + $id + ' from the official source (winget)...')
+    & winget.exe install --id $id --exact --source $source --silent --accept-source-agreements --accept-package-agreements
+    # -1978335189 = already installed / no newer version
+    return ($LASTEXITCODE -eq 0 -or $LASTEXITCODE -eq -1978335189 -or $LASTEXITCODE -eq 1168)
+}
+
+# ---------------- Dell ----------------
+$DellCodes = @{
+    0 = 'Done.'; 1 = 'Done - restart the PC to finish.'; 2 = 'Unknown application error.'
+    3 = 'This PC is not made by Dell.'; 4 = 'Not running as Administrator.'; 5 = 'A restart is pending from an earlier update - restart and run again.'
+    6 = 'Dell Command | Update is already running.'; 7 = 'This Dell model is not supported by Dell Command | Update.'
+    500 = 'No updates found - this Dell is up to date.'; 501 = 'Error while checking for updates.'; 503 = 'Download error while checking.'
+    1002 = 'Download error while installing.'; 2001 = 'Driver restore failed.'; 2005 = 'Download error during driver restore.'
+    2006 = 'Advanced Driver Restore is disabled.'; 3000 = 'Dell Client Management Service is not running.'
+}
+function Get-DellCli {
+    return (Find-FirstFile @((Join-Path $env:ProgramFiles 'Dell\CommandUpdate\dcu-cli.exe'), (Join-Path ${env:ProgramFiles(x86)} 'Dell\CommandUpdate\dcu-cli.exe')))
+}
+function Invoke-DellOfficial([bool]$bios) {
+    $cli = Get-DellCli
+    if (-not $cli) {
+        [void](Install-WingetPackage 'Dell.CommandUpdate.Universal')
+        $cli = Get-DellCli
+    }
+    if (-not $cli) { Write-Line '[X] Dell Command | Update could not be installed. Opening the Dell drivers page.' 'Red'; return $false }
+    Write-Line ''
+    $what = 'drivers, apps'
+    if ($bios) { $what = 'drivers, apps, BIOS, firmware' }
+    Write-Line ('[1] Install all available Dell updates (' + $what + ')') 'Cyan'
+    Write-Line '[2] Fresh Windows: install the complete base driver set for this model (Advanced Driver Restore)' 'Cyan'
+    $c = Read-Choice 'Choose [1/2] (default 1):'
+    $log = Get-OemLog 'Dell'
+    if ($c -eq '2') {
+        Write-Step 'Downloading and installing the Dell base drivers for this model...'
+        & $cli /configure -advancedDriverRestore=enable -silent | Out-Null
+        & $cli /driverInstall -reboot=disable ('-outputLog=' + $log)
+    } else {
+        $types = 'driver,application,others'
+        if ($bios) { $types = 'bios,firmware,driver,application,others' }
+        Write-Step 'Dell Command | Update is checking and installing official Dell updates...'
+        $args2 = @('/applyUpdates', '-reboot=disable', ('-updateType=' + $types), ('-outputLog=' + $log))
+        if ($bios) { $args2 += '-autoSuspendBitLocker=enable' }
+        & $cli @args2
+    }
+    $rc = $LASTEXITCODE
+    $msg = $DellCodes[[int]$rc]
+    if (-not $msg) { $msg = 'Finished with code ' + $rc + '.' }
+    $color = 'Yellow'
+    if (@(0, 1, 500) -contains $rc) { $color = 'Green' }
+    Write-Line ('[Dell] ' + $msg) $color
+    Write-Line ('       Log: ' + $log) 'DarkGray'
+    if ($rc -eq 1) { $script:NeedsRestart = $true }
+    return (@(0, 1, 500) -contains $rc)
+}
+
+# ---------------- HP ----------------
+$HpCodes = @{
+    0 = 'Done.'; 256 = 'No updates found - this HP is up to date.'; 257 = 'No updates were selected.'
+    3010 = 'Done - restart the PC to finish.'; 3011 = 'Done, but some packages need manual install (see the report).'
+    3020 = 'Some packages failed to install (see the report).'; 4096 = 'This HP model is not supported by HP Image Assistant (usually a home model).'
+    4097 = 'Invalid parameters.'; 4098 = 'No internet connection.'; 4102 = 'TLS 1.2 or higher is required.'
+    4104 = 'No reference for this exact Windows version - a generic list was used.'; 8199 = 'A SoftPaq download failed.'; 8200 = 'A SoftPaq extraction failed.'
+}
+function Get-HpiaExe {
+    $cands = @('C:\SWSetup\HPImageAssistant\HPImageAssistant.exe')
+    foreach ($d in @(Get-ChildItem -Path 'C:\SWSetup' -Directory -Filter 'HPImageAssistant*' -ErrorAction SilentlyContinue)) { $cands += (Join-Path $d.FullName 'HPImageAssistant.exe') }
+    return (Find-FirstFile $cands)
+}
+function Invoke-HPOfficial([bool]$bios, $pc) {
+    $exe = Get-HpiaExe
+    if (-not $exe) {
+        [void](Install-WingetPackage 'HP.ImageAssistant')
+        $exe = Get-HpiaExe
+    }
+    if (-not $exe) { Write-Line '[X] HP Image Assistant could not be installed.' 'Red'; return $false }
+    $cat = 'Drivers,Software'
+    if ($bios) { $cat = 'Drivers,Software,BIOS,Firmware' }
+    $work = Join-Path $env:ProgramData 'WinRTP\HPIA'
+    $report = Join-Path $work 'Report'
+    $dl = Join-Path $work 'SoftPaqs'
+    New-Item -ItemType Directory -Force -Path $report, $dl -ErrorAction SilentlyContinue | Out-Null
+    Write-Step 'HP Image Assistant is analyzing this HP and installing the official SoftPaqs...'
+    Write-Line '   A progress window opens; this can take 10-40 minutes.' 'DarkGray'
+    $p = Start-Process -FilePath $exe -ArgumentList @('/Operation:Analyze', '/Action:Install', ('/Category:' + $cat), '/Selection:All',
+        '/Noninteractive', '/AutoCleanup', ('/ReportFolder:"' + $report + '"'), ('/SoftpaqDownloadFolder:"' + $dl + '"')) -Wait -PassThru
+    $rc = $p.ExitCode
+    $msg = $HpCodes[[int]$rc]
+    if (-not $msg) { $msg = 'Finished with code ' + $rc + '.' }
+    $ok = (@(0, 256, 257, 3010, 3011, 4104) -contains $rc)
+    $color = 'Yellow'
+    if ($ok) { $color = 'Green' }
+    Write-Line ('[HP] ' + $msg) $color
+    Write-Line ('     Report: ' + $report) 'DarkGray'
+    if ($rc -eq 3010) { $script:NeedsRestart = $true }
+    if ($rc -eq 4096) {
+        Write-Line '     For HP home models (Pavilion, Envy, Omen, Victus) HP Support Assistant is the official tool.' 'Yellow'
+        $a = Read-Choice 'Install HP Support Assistant now? [Y/N]:'
+        if (Test-Yes $a $true) {
+            if (Install-WingetPackage 'HP.SupportAssistant') { Write-Line '[OK] Open HP Support Assistant from Start > Updates > Check for updates.' 'Green' }
+        }
+        Start-Process 'https://support.hp.com/drivers'
+    }
+    return $ok
+}
+
+# ---------------- Lenovo ----------------
+function Get-LenovoTvsu {
+    return (Find-FirstFile @((Join-Path ${env:ProgramFiles(x86)} 'Lenovo\System Update\tvsu.exe'), (Join-Path $env:ProgramFiles 'Lenovo\System Update\tvsu.exe')))
+}
+function Invoke-LenovoOfficial([bool]$bios, $pc) {
+    $think = ($pc.Model -match 'Think')
+    if (-not $think) {
+        Write-Line 'Lenovo home models (IdeaPad, Yoga, Legion, LOQ) get their drivers from Lenovo Vantage.' 'Yellow'
+        Write-Line '[1] Install Lenovo Vantage (Microsoft Store) and check for updates there (recommended)' 'Cyan'
+        Write-Line '[2] Try Lenovo System Update anyway (automatic)' 'Cyan'
+        $c = Read-Choice 'Choose [1/2] (default 1):'
+        if ($c -ne '2') {
+            if (Install-WingetPackage '9WZDNCRFJ4MV' 'msstore') { Write-Line '[OK] Open Lenovo Vantage > Device > System Update > Check for updates.' 'Green' }
+            Start-Process 'https://pcsupport.lenovo.com/'
+            return $true
+        }
+    }
+    $tvsu = Get-LenovoTvsu
+    if (-not $tvsu) {
+        Write-Line '   Note: Lenovo is replacing System Update with Commercial Vantage (System Update support ends March 2027).' 'DarkGray'
+        [void](Install-WingetPackage 'Lenovo.SystemUpdate')
+        $tvsu = Get-LenovoTvsu
+    }
+    if (-not $tvsu) { Write-Line '[X] Lenovo System Update could not be installed.' 'Red'; Start-Process 'https://pcsupport.lenovo.com/'; return $false }
+    # System Update reads the command line from this policy value when started with /CM
+    $key = 'HKLM:\SOFTWARE\Policies\Lenovo\System Update\UserSettings\General'
+    $types = '1,2'
+    $reboots = '3'
+    if ($bios) { $types = '1,2,3,4'; $reboots = '1,3,4,5' }
+    $cmd = '/CM -search A -action INSTALL -packagetypes ' + $types + ' -includerebootpackages ' + $reboots + ' -noreboot -noicon -nolicense'
+    $old = $null
+    try { $old = (Get-ItemProperty -Path $key -Name AdminCommandLine -ErrorAction Stop).AdminCommandLine } catch { }
+    New-Item -Path $key -Force -ErrorAction SilentlyContinue | Out-Null
+    Set-ItemProperty -Path $key -Name AdminCommandLine -Value $cmd
+    Write-Step 'Lenovo System Update is checking and installing official Lenovo updates...'
+    if ($bios) { Write-Line '   BIOS/firmware packages can ask to restart: keep the charger connected.' 'Yellow' }
+    $p = Start-Process -FilePath $tvsu -ArgumentList '/CM' -Wait -PassThru
+    # put the policy back the way it was
+    if ($null -eq $old) { Remove-ItemProperty -Path $key -Name AdminCommandLine -ErrorAction SilentlyContinue }
+    else { Set-ItemProperty -Path $key -Name AdminCommandLine -Value $old }
+    Write-Line ('[Lenovo] System Update finished (code ' + $p.ExitCode + '). Its history is in the System Update app.') 'Green'
+    return $true
+}
+
+# ---------------- Other makers (no official command-line tool) ----------------
+function Invoke-OtherOfficial($pc) {
+    $page = @{
+        'Acer'     = @('https://www.acer.com/us-en/support/drivers-and-manuals', '9P8BB54NQNQ4', 'Acer Care Center S')
+        'Dynabook' = @('https://support.dynabook.com/', '', '')
+        'ASUS'     = @('https://www.asus.com/support/download-center/', '9N7R5S6B0ZZH', 'MyASUS')
+        'MSI'      = @('https://www.msi.com/support/download', '9NVMNJCR03XV', 'MSI Center')
+        'Samsung'  = @('https://www.samsung.com/support/', '', '')
+        'Huawei'   = @('https://consumer.huawei.com/en/support/', '', '')
+        'Gigabyte' = @('https://www.gigabyte.com/Support', '', '')
+    }
+    $name = $pc.Brand
+    if (-not $name) { $name = $pc.Maker }
+    Write-Line ($name + ' has no official automatic command-line driver tool, so WinRTP uses:') 'White'
+    Write-Line '  - Windows Update: makers publish their laptop drivers there (installed in the next step)' 'Gray'
+    $info = $page[$pc.Brand]
+    if ($info -and $info[1]) {
+        Write-Line ('  - ' + $info[2] + ': the maker''s own driver app') 'Gray'
+        $a = Read-Choice ('Install ' + $info[2] + ' (Microsoft Store)? [Y/N]:')
+        if (Test-Yes $a $true) { if (Install-WingetPackage $info[1] 'msstore') { Write-Line ('[OK] Open ' + $info[2] + ' and run its driver / system update.') 'Green' } }
+    }
+    if ($info) {
+        Write-Line ('  - The official drivers page: ' + $info[0]) 'Gray'
+        if ($pc.Serial) { Write-Line ('    Serial number for the page: ' + $pc.Serial) 'Cyan' }
+        $a = Read-Choice 'Open the official drivers page now? [Y/N]:'
+        if (Test-Yes $a $true) { Start-Process $info[0] }
+    }
+    return $true
+}
+
+function Invoke-OfficialDrivers($pc) {
+    $bios = $false
+    if (@('Dell', 'HP', 'Lenovo') -contains $pc.Brand) {
+        Write-Line ''
+        Write-Line 'BIOS and firmware updates are included only if you agree: keep the charger connected and do not turn the PC off.' 'Yellow'
+        $b = Read-Choice 'Also install BIOS / firmware updates? [Y/N] (default N):'
+        $bios = Test-Yes $b $false
+    }
+    switch ($pc.Brand) {
+        'Dell'      { return (Invoke-DellOfficial $bios) }
+        'HP'        { return (Invoke-HPOfficial $bios $pc) }
+        'Lenovo'    { return (Invoke-LenovoOfficial $bios $pc) }
+        'Microsoft' {
+            $csx = Get-CimInstance Win32_ComputerSystem
+            $e = Get-SurfaceModel ([string]$csx.Model) ([string]$csx.SystemSKUNumber)
+            if ($e) { Invoke-SurfacePack $e $true $true; return $true }
+            Write-Line 'No dedicated Surface pack for this model; Windows Update has its drivers.' 'Yellow'
+            return $true
+        }
+        default     { return (Invoke-OtherOfficial $pc) }
+    }
+}
+
+# ------------------------------------------------------------------
 # Laptop maker / chip maker official tools
 # ------------------------------------------------------------------
 function Get-VendorOptions($pc) {
@@ -892,6 +1121,25 @@ switch ($Action) {
         Show-VendorMenu $pc
     }
 
+    'oem' {
+        Write-Title 'Official Drivers for This Laptop'
+        $before = @(Get-ProblemDevices)
+        $pc = Get-PCInfo $before
+        Show-PCHeader $pc
+        Write-Line ''
+        Show-Problems $before
+        [void](Invoke-OfficialDrivers $pc)
+        Write-Line ''
+        Write-Line 'Last step - Windows Update drivers (fills in anything the maker tool did not cover)' 'Magenta'
+        [void](Install-WindowsUpdateDrivers $true)
+        Invoke-DeviceRescan
+        $after = @(Get-ProblemDevices)
+        Write-Title 'Result'
+        Write-Line ('Devices with problems - before: ' + $before.Count + '   now: ' + $after.Count) 'White'
+        if ($after.Count -eq 0) { Write-Line '[OK] All devices have drivers.' 'Green' } else { Show-Problems $after }
+        if ($script:NeedsRestart) { Write-Line ''; Write-Line '[!] Restart the PC to finish installing the drivers.' 'Yellow' }
+    }
+
     'surface' {
         Write-Title 'Driver Center - Microsoft Surface Driver & Firmware Pack'
         Show-SurfaceMenu
@@ -953,17 +1201,14 @@ switch ($Action) {
             }
         }
 
-        # 3) Microsoft Surface: the model's official driver & firmware pack
-        $surf = $null
-        if ($pc.Brand -eq 'Microsoft') {
-            $csx = Get-CimInstance Win32_ComputerSystem
-            $surf = Get-SurfaceModel ([string]$csx.Model) ([string]$csx.SystemSKUNumber)
-        }
-        if ($surf) {
+        # 3) The maker's official tool (Dell / HP / Lenovo / Surface run automatically)
+        if (@('Dell', 'HP', 'Lenovo', 'Microsoft') -contains $pc.Brand) {
             Write-Line ''
-            Write-Line ('Surface detected - official driver & firmware pack for ' + $surf.Name) 'Magenta'
-            $a = Read-Choice 'Install the official Surface pack (recommended for Surface devices)? [Y/N]:'
-            if (Test-Yes $a $true) { Invoke-SurfacePack $surf $true $true; Invoke-DeviceRescan }
+            $bn = $pc.Brand
+            if ($bn -eq 'Microsoft') { $bn = 'Surface' }
+            Write-Line ('Official ' + $bn + ' drivers - straight from ' + $bn + '''s own update tool') 'Magenta'
+            $a = Read-Choice ('Install the official ' + $bn + ' drivers for this model (recommended)? [Y/N]:')
+            if (Test-Yes $a $true) { [void](Invoke-OfficialDrivers $pc); Invoke-DeviceRescan }
         }
 
         # 4) Microsoft Windows Update

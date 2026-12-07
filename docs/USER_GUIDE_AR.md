@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/Version-1.9-blue?style=flat-square">
+  <img alt="Version" src="https://img.shields.io/badge/Version-2.0-blue?style=flat-square">
   <img alt="Windows" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?style=flat-square&logo=windows11&logoColor=white">
   <img alt="Batch" src="https://img.shields.io/badge/Batch%20%2B%20PowerShell-Tool-4D4D4D?style=flat-square">
   <img alt="Administrator" src="https://img.shields.io/badge/Admin-Required-orange?style=flat-square">
@@ -210,11 +210,20 @@
 - **التثبيت الذكي للتعريفات:** يبحث عن التعريف المناسب لكل قطعة ويثبته تلقائيًا بالترتيب التالي:
   1. التعريفات الموجودة أصلًا على الجهاز (Driver Store).
   2. فولدر **Drivers** على الفلاشة بجوار `WinRTP.exe` أو في جذر أي قرص (بدون إنترنت)، ويثبت **فقط** التعريفات المطابقة للـ Hardware ID الخاص بقطع جهازك.
-  3. **Windows Update** من مايكروسوفت.
-  4. لو فضلت قطع بدون تعريف، يعرض عليك أداة الشركة المصنعة.
+  3. **الأداة الرسمية للشركة المصنعة** لأجهزة Dell و HP و Lenovo و Surface (تعمل تلقائيًا).
+  4. **Windows Update** من مايكروسوفت.
+  5. لو فضلت قطع بدون تعريف، يعرض عليك أدوات تعريفات أخرى.
 
   ويعرض عليك إنشاء نقطة استعادة قبل البدء.
-- **أدوات الشركة المصنعة:** يتعرف على ماركة الجهاز (Dell, HP, Lenovo, ASUS, Acer, MSI وغيرها) وعلى Intel و NVIDIA و AMD، ويثبت الأداة الرسمية عبر Winget أو Microsoft Store، أو يفتح صفحة التعريفات الرسمية (لأجهزة Dell تفتح صفحة جهازك مباشرة بالـ Service Tag).
+- **التعريفات الرسمية للابتوب:** زر واحد يحمّل ويثبت **كل** التعريفات الرسمية لموديل جهازك بالضبط، بأداة الشركة نفسها وبدون تدخل منك:
+  - **Dell:** يثبت Dell Command | Update ثم يطبق كل التحديثات (أو يعيد تثبيت كل تعريفات الموديل من الصفر).
+  - **HP:** يثبت HP Image Assistant ويحلل الجهاز ويثبت كل التعريفات والبرامج الرسمية. أجهزة HP المنزلية التي لا يدعمها يعرض لها HP Support Assistant وصفحة التعريفات.
+  - **Lenovo:** يثبت Lenovo System Update ويشغله في الوضع الصامت لتثبيت كل التعريفات (أجهزة Think)، ولباقي الموديلات يعرض Lenovo Vantage.
+  - **Surface:** حزمة التعريفات والـ Firmware الرسمية للموديل.
+  - **Acer و Toshiba / Dynabook و ASUS و MSI و Samsung وغيرها:** يثبت تطبيق التعريفات الرسمي للشركة إن وجد، ثم تعريفات Windows Update التي تنشرها الشركة لموديلك، ويفتح صفحة التعريفات الرسمية مع الرقم التسلسلي للجهاز.
+
+  تحديثات الـ BIOS والـ Firmware لا تُثبت إلا لو وافقت (مع توصيل الشاحن). وفي النهاية يكمل بتعريفات Windows Update ويعرض كم قطعة كانت ناقصة تعريف قبل وبعد.
+- **أدوات تعريفات أخرى:** يتعرف على ماركة الجهاز (Dell, HP, Lenovo, ASUS, Acer, MSI وغيرها) وعلى Intel و NVIDIA و AMD، ويثبت الأداة الرسمية عبر Winget أو Microsoft Store، أو يفتح صفحة التعريفات الرسمية (لأجهزة Dell تفتح صفحة جهازك مباشرة بالـ Service Tag).
 - **حزمة تعريفات Surface:** لأجهزة Microsoft Surface (كل موديلات Surface Laptop و Laptop Go و Laptop Studio و Pro و Book و Go و Studio). يتعرف البرنامج على الموديل بالضبط، وعلى نوع المعالج (Intel أو AMD أو Snapdragon)، ويقرأ صفحة التحميل الرسمية من مايكروسوفت ويختار ملف `.msi` المناسب لإصدار ويندوز على الجهاز، ثم يحمّله ويثبته (التعريفات والـ Firmware معًا). مثال: على Surface Laptop 4 (Intel) بويندوز 11 يختار `SurfaceLaptop4_Intel_Win11_22631_...msi`.
   - يمكنك أيضًا **تحميل حزمة موديل آخر** إلى فولدر `Drivers\Surface` على الفلاشة، وعند تشغيل البرنامج على جهاز الـ Surface يستخدمها بدون إنترنت.
   - أو تثبيت ملف `.msi` حمّلته بنفسك، مع تنبيه إذا كان الملف لا يخص هذا الموديل.

@@ -33,7 +33,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 $AppRoot   = Split-Path -Parent $PSCommandPath
 $BatPath   = Join-Path $AppRoot 'WindowsRepairToolPro.bat'
 $AvatarPath = Join-Path $AppRoot 'assets\avatar.jpg'
-$Version   = '1.9'
+$Version   = '2.0'
 $CreatedBy = 'Created By Eng / Khaled Shahien'
 
 # ==================================================================
@@ -132,8 +132,11 @@ $Str = @{
         DrvFolder     = 'From USB folder'
         DrvWU         = 'Windows Update'
         DrvSurface    = 'Surface driver pack'
+        DrvOfficial   = 'Official {0} drivers'
+        DrvOfficialAny= 'Official laptop drivers'
+        DrvMore       = 'More driver tools'
         DrvCode       = 'Problem code {0}'
-        DrvSources    = 'Sources, in order: drivers already on this PC, a Drivers folder on the USB stick, Microsoft Windows Update, then the maker''s official tool.'
+        DrvSources    = 'Sources, in order: drivers already on this PC, a Drivers folder on the USB stick, the maker''s official tool (Dell Command Update, HP Image Assistant, Lenovo System Update, Surface packs), then Microsoft Windows Update.'
         DrvFolderFound= 'Drivers folder found: {0}'
         DrvFolderTip  = 'Tip: put a folder named Drivers next to WinRTP.exe on the USB stick to install drivers without internet.'
         CreatedName   = 'Eng / Khaled Shahien'
@@ -212,8 +215,11 @@ $Str = @{
         DrvFolder     = 'من فولدر الفلاشة'
         DrvWU         = 'Windows Update'
         DrvSurface    = 'حزمة تعريفات Surface'
+        DrvOfficial   = 'تعريفات {0} الرسمية'
+        DrvOfficialAny= 'التعريفات الرسمية للابتوب'
+        DrvMore       = 'أدوات تعريفات أخرى'
         DrvCode       = 'كود المشكلة {0}'
-        DrvSources    = 'مصادر التعريفات بالترتيب: التعريفات الموجودة على الجهاز، ثم فولدر Drivers على الفلاشة، ثم Windows Update من مايكروسوفت، ثم الأداة الرسمية للشركة المصنعة.'
+        DrvSources    = 'مصادر التعريفات بالترتيب: التعريفات الموجودة على الجهاز، ثم فولدر Drivers على الفلاشة، ثم الأداة الرسمية للشركة المصنعة (Dell Command Update و HP Image Assistant و Lenovo System Update وحزم Surface)، ثم Windows Update من مايكروسوفت.'
         DrvFolderFound= 'تم العثور على فولدر تعريفات: {0}'
         DrvFolderTip  = 'نصيحة: ضع فولدر اسمه Drivers بجوار WinRTP.exe على الفلاشة لتثبيت التعريفات بدون إنترنت.'
         CreatedName   = 'Eng / Khaled Shahien'
@@ -325,6 +331,7 @@ Add-Tool security enable_telemetry       0 'Enable Telemetry'               'ت�
 
 # --- Drivers ---
 Add-Tool drivers driver_smart_install        1 'Smart Driver Install'           'التثبيت الذكي للتعريفات'      'Finds every part without a driver and installs the right one automatically.' 'يكتشف القطع التي ليس لها تعريف ويثبت التعريف المناسب تلقائيًا.'
+Add-Tool drivers driver_oem_full             1 'Official Drivers for This Laptop' 'التعريفات الرسمية للابتوب' 'Downloads and installs every official driver for your model: Dell, HP, Lenovo, Surface, Acer, Toshiba and more.' 'يحمّل ويثبت كل التعريفات الرسمية لموديل جهازك: Dell و HP و Lenovo و Surface و Acer و Toshiba وغيرها.'
 Add-Tool drivers driver_scan                 0 'Scan for Missing Drivers'       'فحص القطع الناقصة تعريف'      'Lists devices with a missing or faulty driver and their Hardware IDs.'      'يعرض القطع التي ينقصها تعريف أو بها مشكلة مع الـ Hardware ID.'
 Add-Tool drivers driver_vendor_tools         0 'Manufacturer Driver Tools'      'أدوات الشركة المصنعة'         'Detects Dell, HP, Lenovo, ASUS, Acer, MSI, Intel... and installs their official updater.' 'يتعرف على Dell و HP و Lenovo و ASUS و Acer و MSI و Intel ويثبت أداة التعريفات الرسمية.'
 Add-Tool drivers driver_from_folder          1 'Install Drivers from USB Folder' 'تثبيت التعريفات من الفلاشة'  'Offline: installs only the drivers that match your devices from a folder.' 'بدون إنترنت: يثبت من فولدر التعريفات المطابقة لقطع جهازك فقط.'
@@ -722,7 +729,7 @@ function CatSub($c)  { if ($script:Lang -eq 'ar') { $c.arSub } else { $c.enSub }
         </Grid.RowDefinitions>
 
         <Grid Grid.Row="0">
-          <TextBlock x:Name="TitleBarText" Text="Windows Repair Tool Pro v1.9  ·  Created By Eng / Khaled Shahien" Foreground="#5F6887" FontSize="11.5"
+          <TextBlock x:Name="TitleBarText" Text="Windows Repair Tool Pro v2.0  ·  Created By Eng / Khaled Shahien" Foreground="#5F6887" FontSize="11.5"
                      VerticalAlignment="Center" Margin="32,0,0,0"/>
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" FlowDirection="LeftToRight">
             <Button x:Name="BtnMin" Style="{StaticResource WinBtn}" Content="&#xE921;"/>
@@ -2121,9 +2128,13 @@ function New-DriverPanel {
     [void]$acts.Children.Add((New-DrvButton 0xE945 (T 'DrvSmart') 'driver_smart_install' $true))
     $isSurface = ($d -and $d.Ok -and $d.Brand -eq 'Surface')
     if ($isSurface) { [void]$acts.Children.Add((New-DrvButton 0xE7F8 (T 'DrvSurface') 'driver_surface' $true)) }
-    $mk = T 'DrvMakerAny'
-    if ($d -and $d.Ok -and $d.Brand) { $mk = (T 'DrvMaker') -f $d.Brand }
-    if (-not $isSurface) { [void]$acts.Children.Add((New-DrvButton 0xE7F8 $mk 'driver_vendor_tools')) }
+    if (-not $isSurface) {
+        $of = T 'DrvOfficialAny'
+        if ($d -and $d.Ok -and $d.Brand) { $of = (T 'DrvOfficial') -f $d.Brand }
+        $big = ($d -and $d.Ok -and @('Dell', 'HP', 'Lenovo') -contains $d.Brand)
+        [void]$acts.Children.Add((New-DrvButton 0xE896 $of 'driver_oem_full' $big))
+    }
+    [void]$acts.Children.Add((New-DrvButton 0xE7F8 (T 'DrvMore') 'driver_vendor_tools'))
     [void]$acts.Children.Add((New-DrvButton 0xE88E (T 'DrvFolder') 'driver_from_folder'))
     [void]$acts.Children.Add((New-DrvButton 0xE895 (T 'DrvWU') 'driver_updater'))
     [void]$sp.Children.Add($acts)

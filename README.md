@@ -1,7 +1,7 @@
 # Windows Repair Tool Pro
 
 Windows Repair Tool Pro (WinRTP) is a Windows maintenance toolkit that gathers
-150 repair, cleanup, disk, network, driver, app and tweak tools behind one
+151 repair, cleanup, disk, network, driver, app and tweak tools behind one
 modern Arabic/English desktop interface. It also shows a detailed report of the
 PC's hardware and software, and ships as a single `WinRTP.exe` that runs
 directly from a USB stick.
@@ -24,14 +24,20 @@ Captured from the running app on Windows 11.
 
 ## Features
 
-- 150 tools in 11 categories: Optimize OS, Disk, Advanced, Repair, Security &
+- 151 tools in 11 categories: Optimize OS, Disk, Advanced, Repair, Security &
   Privacy, Drivers, Apps (Winget), Maintenance, User Accounts, Tweaks, and
   Windows & Office (activation with your own keys only)
 - Driver Center: finds every device with a missing or faulty driver and
   installs the right one, first from drivers already on the PC, then from a
   `Drivers` folder on the USB stick (matched by Hardware ID, works offline),
-  then from Microsoft Windows Update, and finally through the laptop maker's
-  official tool (Dell, HP, Lenovo, ASUS, Acer, MSI, Intel, NVIDIA, AMD)
+  then through the laptop maker's official tool, then from Microsoft Windows
+  Update
+- Official drivers for this laptop: one click downloads and installs every
+  official driver for the exact model with the maker's own tool, silently:
+  Dell Command | Update, HP Image Assistant, Lenovo System Update and the
+  Surface packs, with optional BIOS / firmware updates. For Acer, Toshiba /
+  Dynabook, ASUS, MSI, Samsung and others it installs the maker's driver app
+  and the Windows Update drivers they publish, and opens the official page
 - Microsoft Surface driver & firmware packs: detects the exact Surface model
   (Laptop, Laptop Go, Laptop Studio, Pro, Book, Go, Studio; Intel, AMD and
   Snapdragon variants) and installs the official `.msi` that matches the
@@ -130,8 +136,8 @@ source is in this repository for review.
 
 ## Project status
 
-Version 1.9 adds official Microsoft Surface driver & firmware packs to the
-Driver Center, which arrived in 1.8. See
+Version 2.0 adds one-click official drivers for the exact laptop model (Dell,
+HP, Lenovo, Surface and more) to the Driver Center. See
 [docs/USER_GUIDE_AR.md](docs/USER_GUIDE_AR.md) for the detailed Arabic guide and
 [CONTRIBUTING.md](CONTRIBUTING.md) to report bugs or propose changes.
 
