@@ -1,0 +1,90 @@
+<#
+    Static checks for Windows Repair Tool Pro. They never run a repair command
+    and do not need Administrator rights, so they are safe on any machine and in CI.
+
+    Usage:  powershell -ExecutionPolicy Bypass -File tests\Test-WinRTP.ps1
+    Exit code 0 = all checks passed.
+#>
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path -Parent (Split-Path -Parent $PSCommandPath)
+$src  = Join-Path $repo 'src'
+$gui  = Join-Path $src 'WinRTP-GUI.ps1'
+$bat  = Join-Path $src 'WindowsRepairToolPro.bat'
+
+$script:Failed = 0
+$script:Passed = 0
+function Check([string]$name, [bool]$ok, [string]$detail = '') {
+    if ($ok) { $script:Passed++; Write-Host "  [PASS] $name" -ForegroundColor Green }
+    else { $script:Failed++; Write-Host "  [FAIL] $name  $detail" -ForegroundColor Red }
+}
+
+$guiBytes = [IO.File]::ReadAllBytes($gui)
+$guiText  = [IO.File]::ReadAllText($gui)
+$batText  = [IO.File]::ReadAllText($bat)
+
+Write-Host 'Files and encoding'
+foreach ($f in @('WinRTP-GUI.ps1', 'WinRTP-GUI.bat', 'WindowsRepairToolPro.bat', 'Version.txt', 'assets\avatar.jpg')) {
+    Check "src\$f exists" (Test-Path (Join-Path $src $f))
+}
+Check 'WinRTP-GUI.ps1 is UTF-8 with BOM (needed for Arabic on PowerShell 5.1)' ($guiBytes.Length -gt 3 -and $guiBytes[0] -eq 0xEF -and $guiBytes[1] -eq 0xBB -and $guiBytes[2] -eq 0xBF)
+foreach ($f in @($gui, $bat, (Join-Path $src 'WinRTP-GUI.bat'))) {
+    $t = [IO.File]::ReadAllText($f)
+    $lf = ([regex]::Matches($t, '(?<!\r)\n')).Count
+    Check "$(Split-Path -Leaf $f) uses CRLF line endings" ($lf -eq 0) "($lf bare LF)"
+}
+
+Write-Host 'PowerShell syntax'
+$tokens = $null; $errors = $null
+[void][Management.Automation.Language.Parser]::ParseInput($guiText, [ref]$tokens, [ref]$errors)
+Check 'WinRTP-GUI.ps1 parses without errors' ($errors.Count -eq 0) (($errors | Select-Object -First 3 | ForEach-Object { "$($_.Message) @line $($_.Extent.StartLineNumber)" }) -join '; ')
+$scanStart = $guiText.IndexOf("`$SpecScriptText = @'")
+$scanEnd   = $guiText.IndexOf("`n'@", $scanStart)
+Check 'Device-specs scanner block is present' ($scanStart -ge 0 -and $scanEnd -gt $scanStart)
+if ($scanStart -ge 0 -and $scanEnd -gt $scanStart) {
+    $scanText = $guiText.Substring($scanStart, $scanEnd - $scanStart)
+    $scanText = $scanText.Substring($scanText.IndexOf("`n") + 1)
+    $e2 = $null
+    [void][Management.Automation.Language.Parser]::ParseInput($scanText, [ref]$null, [ref]$e2)
+    Check 'Device-specs scanner parses without errors' ($e2.Count -eq 0)
+}
+
+Write-Host 'Tool catalog'
+# Load only the data part of the GUI script (categories + Add-Tool calls); no UI is created.
+$catStart = $guiText.IndexOf('$Categories = @(')
+$catEnd   = $guiText.IndexOf('$FeaturedLabels')
+$catEnd   = $guiText.IndexOf("`n", $catEnd)
+$catalog  = $guiText.Substring($catStart, $catEnd - $catStart)
+. ([scriptblock]::Create($catalog))
+Check 'Catalog has categories' ($Categories.Count -gt 0)
+Check 'Catalog has tools' ($Tools.Count -gt 0)
+$catIds = @($Categories | ForEach-Object { $_.Id })
+$batLabels = @{}
+foreach ($m in [regex]::Matches($batText, '(?m)^:([A-Za-z0-9_\-]+)')) { $batLabels[$m.Groups[1].Value.ToLower()] = $true }
+$badCat = @($Tools | Where-Object { $catIds -notcontains $_.Cat })
+Check 'Every tool belongs to a known category' ($badCat.Count -eq 0) (($badCat | ForEach-Object { $_.Label }) -join ', ')
+$emptyCats = @($catIds | Where-Object { $id = $_; -not ($Tools | Where-Object { $_.Cat -eq $id }) })
+Check 'Every category has at least one tool' ($emptyCats.Count -eq 0) ($emptyCats -join ', ')
+$missing = @($Tools | Where-Object { $_.Kind -eq 'bat' -and -not $batLabels.ContainsKey($_.Label.ToLower()) } | ForEach-Object { $_.Label })
+Check 'Every GUI tool has a matching :label in WindowsRepairToolPro.bat' ($missing.Count -eq 0) ($missing -join ', ')
+Check 'Restore-point tool label exists in the batch engine' ($batLabels.ContainsKey($RestoreTool.Label.ToLower()))
+$badFeatured = @($FeaturedLabels | Where-Object { $l = $_; -not ($Tools | Where-Object { $_.Label -eq $l }) })
+Check 'Every Home quick action points to a real tool' ($badFeatured.Count -eq 0) ($badFeatured -join ', ')
+$noText = @($Tools | Where-Object { -not $_.En -or -not $_.Ar })
+Check 'Every tool has English and Arabic names' ($noText.Count -eq 0) (($noText | ForEach-Object { $_.Label }) -join ', ')
+
+Write-Host 'Translations'
+$strStart = $guiText.IndexOf('$Str = @{')
+$strEnd   = $guiText.IndexOf('$Categories = @(')
+. ([scriptblock]::Create($guiText.Substring($strStart, $strEnd - $strStart)))
+$onlyEn = @($Str.en.Keys | Where-Object { -not $Str.ar.ContainsKey($_) })
+$onlyAr = @($Str.ar.Keys | Where-Object { -not $Str.en.ContainsKey($_) })
+Check 'English and Arabic UI strings have the same keys' ($onlyEn.Count -eq 0 -and $onlyAr.Count -eq 0) ("en-only: $($onlyEn -join ',')  ar-only: $($onlyAr -join ',')")
+
+Write-Host 'Batch engine'
+Check 'Batch engine supports the GUI --run dispatch' ($batText -match '"%~1"=="--run"')
+Check 'Batch engine shows the Created By credit' ($batText -match 'Created By Eng / Khaled Shahien')
+
+Write-Host ''
+Write-Host ("{0} passed, {1} failed" -f $script:Passed, $script:Failed)
+if ($script:Failed -gt 0) { exit 1 }
+exit 0
