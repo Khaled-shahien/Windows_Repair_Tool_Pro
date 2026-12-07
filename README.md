@@ -1,0 +1,129 @@
+# Windows Repair Tool Pro
+
+Windows Repair Tool Pro (WinRTP) is a Windows maintenance toolkit that gathers
+145 repair, cleanup, disk, network, driver, app and tweak tools behind one
+modern Arabic/English desktop interface. It also shows a detailed report of the
+PC's hardware and software, and ships as a single `WinRTP.exe` that runs
+directly from a USB stick.
+
+## Screenshots
+
+Captured from the running app on Windows 11.
+
+| Home | Device specifications | Category | Search |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/screenshots/01-home-en.png" width="200" alt="Home page with the hero banner, This PC tiles and quick actions"> | <img src="docs/screenshots/02-device-specs-en.png" width="200" alt="Detailed device specifications for system, CPU, RAM and storage"> | <img src="docs/screenshots/03-category-en.png" width="200" alt="Optimize OS category with tool cards and safety badges"> | <img src="docs/screenshots/04-search-en.png" width="200" alt="Instant search results for dns"> |
+
+| Arabic home | Arabic specifications | Safety confirmation | Contact |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/screenshots/05-home-ar.png" width="200" alt="Home page in Arabic with a right-to-left layout"> | <img src="docs/screenshots/06-device-specs-ar.png" width="200" alt="Device specifications in Arabic"> | <img src="docs/screenshots/07-confirm-en.png" width="200" alt="Confirmation dialog suggesting a restore point before a risky tool"> | <img src="docs/screenshots/08-contact-en.png" width="200" alt="Contact the developer page"> |
+
+## Features
+
+- 145 tools in 11 categories: Optimize OS, Disk, Advanced, Repair, Security &
+  Privacy, Drivers, Apps (Winget), Maintenance, User Accounts, Tweaks, and
+  Windows & Office (activation with your own keys only)
+- Detailed device specifications: system and motherboard, CPU, every RAM
+  module, drives with health and temperature, GPUs, displays, sound card,
+  network and Wi-Fi adapters, battery, Windows, security, and other devices,
+  with copy and save-report buttons
+- Full Arabic and English interface with right-to-left layout; the choice is saved
+- Safety levels on every tool (Safe / Caution / Risky); risky tools ask for
+  confirmation and offer a restore point first
+- Instant search across all tools in both languages (`Ctrl+F`)
+- Classic console menu still available from the GUI or on its own
+- Single-file `WinRTP.exe` that needs no installation
+
+## Tech stack
+
+- Windows PowerShell 5.1 with WPF (XAML) for the GUI
+- Batch (`cmd.exe`) engine that runs each tool (`WindowsRepairToolPro.bat --run <label>`)
+- CIM/WMI queries in a background runspace for the device specifications
+- C# launcher compiled with the .NET Framework 4.x `csc.exe` that ships with Windows
+- GitHub Actions for static checks and the exe build
+
+## Architecture
+
+```text
+src/
+├── WinRTP-GUI.ps1             # WPF GUI, tool catalog, translations, device specs
+├── WinRTP-GUI.bat             # GUI launcher (asks for Administrator)
+├── WindowsRepairToolPro.bat   # engine: every tool is a :label, classic menu
+├── Version.txt
+└── assets/
+    └── avatar.jpg
+launcher/
+├── Launcher.cs                # single-file exe: extracts src/ and starts the GUI
+├── app.manifest               # requireAdministrator
+└── winrtp.ico
+scripts/
+└── build-exe.ps1              # builds dist/WinRTP.exe
+tests/
+└── Test-WinRTP.ps1            # static checks (no admin, nothing is executed)
+docs/
+├── USER_GUIDE_AR.md           # full Arabic guide to every tool
+└── screenshots/
+```
+
+Each GUI card calls a label in the batch engine in its own console window, so
+the GUI and the classic menu always run the same commands.
+
+## Getting started
+
+Download `WinRTP.exe` from the
+[latest release](https://github.com/Khaled-shahien/Windows_Repair_Tool_Pro/releases/latest)
+and run it. It asks for Administrator rights, unpacks itself to
+`%LOCALAPPDATA%\WinRTP\app` and opens the GUI. Run `WinRTP.exe --classic` for
+the console menu.
+
+To run from source:
+
+```powershell
+git clone https://github.com/Khaled-shahien/Windows_Repair_Tool_Pro.git
+cd Windows_Repair_Tool_Pro
+.\src\WinRTP-GUI.bat
+```
+
+To build the exe yourself:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build-exe.ps1
+```
+
+No API keys, accounts, or extra software are required. Windows 10 or 11,
+Administrator rights, and Winget (for the Apps tools) are needed.
+
+## Testing
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tests\Test-WinRTP.ps1
+```
+
+The suite runs 23 static checks: file encoding and line endings, PowerShell
+syntax of the GUI and the specs scanner, that every GUI tool maps to a real
+label in the batch engine, and that the English and Arabic string tables match.
+It never runs a repair command. GitHub Actions runs the checks and builds
+`WinRTP.exe` on pushes and pull requests to `main`.
+
+## Safety
+
+Many tools make real changes to Windows (registry, services, network, disks).
+Create a restore point first (the button is in the sidebar), read each tool's
+description, and do not interrupt DISM, SFC, CHKDSK or Defender scans. The exe
+is not code-signed, so SmartScreen or an antivirus may warn about it; the full
+source is in this repository for review.
+
+## Project status
+
+Version 1.7, the first release of the GUI Edition. See
+[docs/USER_GUIDE_AR.md](docs/USER_GUIDE_AR.md) for the detailed Arabic guide and
+[CONTRIBUTING.md](CONTRIBUTING.md) to report bugs or propose changes.
+
+## License
+
+All rights reserved. Re-uploading or modifying the tool requires the
+maintainer's permission; see [LICENSE](LICENSE).
+
+## Maintainer
+
+Built and maintained by [Khaled Shahien](https://github.com/Khaled-shahien).
