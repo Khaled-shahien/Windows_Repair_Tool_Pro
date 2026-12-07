@@ -15,14 +15,15 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("Eng / Khaled Shahien")]
 [assembly: AssemblyProduct("WinRTP - Windows Repair Tool Pro")]
 [assembly: AssemblyCopyright("(c) 2026 Eng / Khaled Shahien")]
-[assembly: AssemblyVersion("1.7.0.0")]
-[assembly: AssemblyFileVersion("1.7.0.0")]
+[assembly: AssemblyVersion("1.8.0.0")]
+[assembly: AssemblyFileVersion("1.8.0.0")]
 
 static class WinRtpLauncher
 {
     // resource name -> relative path on disk
     static readonly string[][] Files = new string[][] {
         new[] { "WinRTP-GUI.ps1",            "WinRTP-GUI.ps1" },
+        new[] { "WinRTP-Drivers.ps1",        "WinRTP-Drivers.ps1" },
         new[] { "WindowsRepairToolPro.bat",  "WindowsRepairToolPro.bat" },
         new[] { "WinRTP-GUI.bat",            "WinRTP-GUI.bat" },
         new[] { "Readme.md",                 "Readme.md" },
@@ -54,6 +55,11 @@ static class WinRtpLauncher
                 try { File.WriteAllBytes(target, data); }
                 catch (IOException) { /* file in use by a running copy: keep the existing one */ }
             }
+
+            // Folder the exe was started from (e.g. the USB stick): the Driver Center
+            // looks for a "Drivers" folder there. Child processes inherit this variable.
+            string home = Path.GetDirectoryName(asm.Location);
+            if (!string.IsNullOrEmpty(home)) Environment.SetEnvironmentVariable("WINRTP_HOME", home);
 
             bool classic = args.Length > 0 && (args[0] == "--classic" || args[0] == "/classic");
             ProcessStartInfo psi;

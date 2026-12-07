@@ -10,6 +10,7 @@ $repo = Split-Path -Parent (Split-Path -Parent $PSCommandPath)
 $src  = Join-Path $repo 'src'
 $gui  = Join-Path $src 'WinRTP-GUI.ps1'
 $bat  = Join-Path $src 'WindowsRepairToolPro.bat'
+$drv  = Join-Path $src 'WinRTP-Drivers.ps1'
 
 $script:Failed = 0
 $script:Passed = 0
@@ -23,11 +24,11 @@ $guiText  = [IO.File]::ReadAllText($gui)
 $batText  = [IO.File]::ReadAllText($bat)
 
 Write-Host 'Files and encoding'
-foreach ($f in @('WinRTP-GUI.ps1', 'WinRTP-GUI.bat', 'WindowsRepairToolPro.bat', 'Version.txt', 'assets\avatar.jpg')) {
+foreach ($f in @('WinRTP-GUI.ps1', 'WinRTP-Drivers.ps1', 'WinRTP-GUI.bat', 'WindowsRepairToolPro.bat', 'Version.txt', 'assets\avatar.jpg')) {
     Check "src\$f exists" (Test-Path (Join-Path $src $f))
 }
 Check 'WinRTP-GUI.ps1 is UTF-8 with BOM (needed for Arabic on PowerShell 5.1)' ($guiBytes.Length -gt 3 -and $guiBytes[0] -eq 0xEF -and $guiBytes[1] -eq 0xBB -and $guiBytes[2] -eq 0xBF)
-foreach ($f in @($gui, $bat, (Join-Path $src 'WinRTP-GUI.bat'))) {
+foreach ($f in @($gui, $drv, $bat, (Join-Path $src 'WinRTP-GUI.bat'))) {
     $t = [IO.File]::ReadAllText($f)
     $lf = ([regex]::Matches($t, '(?<!\r)\n')).Count
     Check "$(Split-Path -Leaf $f) uses CRLF line endings" ($lf -eq 0) "($lf bare LF)"
@@ -47,6 +48,30 @@ if ($scanStart -ge 0 -and $scanEnd -gt $scanStart) {
     [void][Management.Automation.Language.Parser]::ParseInput($scanText, [ref]$null, [ref]$e2)
     Check 'Device-specs scanner parses without errors' ($e2.Count -eq 0)
 }
+
+$drvScan = $guiText.IndexOf("`$DriverScanText = @'")
+$drvEnd  = $guiText.IndexOf("`n'@", $drvScan)
+Check 'Driver Center scan block is present' ($drvScan -ge 0 -and $drvEnd -gt $drvScan)
+if ($drvScan -ge 0 -and $drvEnd -gt $drvScan) {
+    $t = $guiText.Substring($drvScan, $drvEnd - $drvScan)
+    $t = $t.Substring($t.IndexOf("`n") + 1)
+    $e3 = $null
+    [void][Management.Automation.Language.Parser]::ParseInput($t, [ref]$null, [ref]$e3)
+    Check 'Driver Center scan parses without errors' ($e3.Count -eq 0)
+}
+
+Write-Host 'Driver engine'
+$drvText = [IO.File]::ReadAllText($drv)
+$e4 = $null
+[void][Management.Automation.Language.Parser]::ParseInput($drvText, [ref]$null, [ref]$e4)
+Check 'WinRTP-Drivers.ps1 parses without errors' ($e4.Count -eq 0) (($e4 | Select-Object -First 3 | ForEach-Object { "$($_.Message) @line $($_.Extent.StartLineNumber)" }) -join '; ')
+$actions = @()
+if ($drvText -match "ValidateSet\(([^)]*)\)") { $actions = @([regex]::Matches($Matches[1], "'([^']+)'") | ForEach-Object { $_.Groups[1].Value }) }
+$used = @([regex]::Matches($batText, '(?m)^call :run_driver_engine ([a-z\-]+)') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
+$badAct = @($used | Where-Object { $actions -notcontains $_ })
+Check 'Every batch call uses a valid driver engine action' ($used.Count -gt 0 -and $badAct.Count -eq 0) ($badAct -join ', ')
+Check 'Driver engine is embedded in the exe build' ([IO.File]::ReadAllText((Join-Path $repo 'scripts\build-exe.ps1')) -match 'WinRTP-Drivers\.ps1')
+Check 'Launcher extracts the driver engine' ([IO.File]::ReadAllText((Join-Path $repo 'launcher\Launcher.cs')) -match '"WinRTP-Drivers\.ps1"')
 
 Write-Host 'Tool catalog'
 # Load only the data part of the GUI script (categories + Add-Tool calls); no UI is created.

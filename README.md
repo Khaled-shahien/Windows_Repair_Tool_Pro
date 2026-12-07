@@ -1,7 +1,7 @@
 # Windows Repair Tool Pro
 
 Windows Repair Tool Pro (WinRTP) is a Windows maintenance toolkit that gathers
-145 repair, cleanup, disk, network, driver, app and tweak tools behind one
+149 repair, cleanup, disk, network, driver, app and tweak tools behind one
 modern Arabic/English desktop interface. It also shows a detailed report of the
 PC's hardware and software, and ships as a single `WinRTP.exe` that runs
 directly from a USB stick.
@@ -18,11 +18,20 @@ Captured from the running app on Windows 11.
 |:---:|:---:|:---:|:---:|
 | <img src="docs/screenshots/05-home-ar.png" width="200" alt="Home page in Arabic with a right-to-left layout"> | <img src="docs/screenshots/06-device-specs-ar.png" width="200" alt="Device specifications in Arabic"> | <img src="docs/screenshots/07-confirm-en.png" width="200" alt="Confirmation dialog suggesting a restore point before a risky tool"> | <img src="docs/screenshots/08-contact-en.png" width="200" alt="Contact the developer page"> |
 
+| Driver Center | Arabic Driver Center |
+|:---:|:---:|
+| <img src="docs/screenshots/09-drivers-en.png" width="200" alt="Driver Center listing devices without a driver and the install buttons"> | <img src="docs/screenshots/10-drivers-ar.png" width="200" alt="Driver Center in Arabic"> |
+
 ## Features
 
-- 145 tools in 11 categories: Optimize OS, Disk, Advanced, Repair, Security &
+- 149 tools in 11 categories: Optimize OS, Disk, Advanced, Repair, Security &
   Privacy, Drivers, Apps (Winget), Maintenance, User Accounts, Tweaks, and
   Windows & Office (activation with your own keys only)
+- Driver Center: finds every device with a missing or faulty driver and
+  installs the right one, first from drivers already on the PC, then from a
+  `Drivers` folder on the USB stick (matched by Hardware ID, works offline),
+  then from Microsoft Windows Update, and finally through the laptop maker's
+  official tool (Dell, HP, Lenovo, ASUS, Acer, MSI, Intel, NVIDIA, AMD)
 - Detailed device specifications: system and motherboard, CPU, every RAM
   module, drives with health and temperature, GPUs, displays, sound card,
   network and Wi-Fi adapters, battery, Windows, security, and other devices,
@@ -47,6 +56,7 @@ Captured from the running app on Windows 11.
 ```text
 src/
 ├── WinRTP-GUI.ps1             # WPF GUI, tool catalog, translations, device specs
+├── WinRTP-Drivers.ps1         # Driver Center engine: detect devices, install drivers
 ├── WinRTP-GUI.bat             # GUI launcher (asks for Administrator)
 ├── WindowsRepairToolPro.bat   # engine: every tool is a :label, classic menu
 ├── Version.txt
@@ -99,9 +109,10 @@ Administrator rights, and Winget (for the Apps tools) are needed.
 powershell -ExecutionPolicy Bypass -File tests\Test-WinRTP.ps1
 ```
 
-The suite runs 23 static checks: file encoding and line endings, PowerShell
-syntax of the GUI and the specs scanner, that every GUI tool maps to a real
-label in the batch engine, and that the English and Arabic string tables match.
+The suite runs 31 static checks: file encoding and line endings, PowerShell
+syntax of the GUI, the specs scanner and the driver engine, that every GUI tool
+maps to a real label in the batch engine, that the batch engine only calls
+valid driver engine actions, and that the English and Arabic string tables match.
 It never runs a repair command. GitHub Actions runs the checks and builds
 `WinRTP.exe` on pushes and pull requests to `main`.
 
@@ -115,7 +126,8 @@ source is in this repository for review.
 
 ## Project status
 
-Version 1.7, the first release of the GUI Edition. See
+Version 1.8 adds the Driver Center (detect devices without a driver and
+install the right ones). See
 [docs/USER_GUIDE_AR.md](docs/USER_GUIDE_AR.md) for the detailed Arabic guide and
 [CONTRIBUTING.md](CONTRIBUTING.md) to report bugs or propose changes.
 

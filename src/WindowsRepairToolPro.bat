@@ -68,7 +68,7 @@ if /i "%~1"=="--run" (
 if defined WRTP_GUI exit
 cls
 echo %CYAN%====================================================%RESET%
-echo %GREEN%            Windows Repair Tool Pro v1.7%RESET%
+echo %GREEN%            Windows Repair Tool Pro v1.8%RESET%
 echo %YELLOW%        Created By Eng / Khaled Shahien%RESET%
 echo %CYAN%====================================================%RESET%
 echo.
@@ -316,6 +316,10 @@ echo %WHITE%[1]%RESET% Check ^& Install Driver Updates
 echo %GREEN%[2]%RESET% %GREEN%Backup All Installed Drivers%RESET%
 echo %YELLOW%[3]%RESET% %YELLOW%Restore Drivers From Backup%RESET%
 echo %RED%[4]%RESET% %RED%Uninstall Specific Driver (Silent Uninstaller)%RESET%
+echo %GREEN%[5]%RESET% %GREEN%Smart Driver Install (detect ^& install missing drivers)%RESET%
+echo %WHITE%[6]%RESET% Scan Devices for Missing Drivers
+echo %WHITE%[7]%RESET% Manufacturer Driver Tools (Dell, HP, Lenovo, ASUS...)
+echo %WHITE%[8]%RESET% Install Drivers from a Folder / USB (offline)
 echo %RED%[0]%RESET% Back to Main Menu
 echo.
 set /p drv_choice=%YELLOW%Enter your choice: %RESET%
@@ -323,6 +327,10 @@ if "%drv_choice%"=="1" goto driver_updater
 if "%drv_choice%"=="2" goto backup_drivers
 if "%drv_choice%"=="3" goto restore_drivers
 if "%drv_choice%"=="4" goto drivers_uninstaller_wizard
+if "%drv_choice%"=="5" goto driver_smart_install
+if "%drv_choice%"=="6" goto driver_scan
+if "%drv_choice%"=="7" goto driver_vendor_tools
+if "%drv_choice%"=="8" goto driver_from_folder
 if "%drv_choice%"=="0" goto menu
 goto menu_drivers
 
@@ -2127,55 +2135,45 @@ goto menu_security
 
 :driver_updater
 cls
-echo %CYAN%====================================================%RESET%
-echo %GREEN%               Driver Update Wizard%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-echo %YELLOW%Checking for available Windows Update drivers... Please wait...%RESET%
-echo %WHITE%This module checks Microsoft servers for core system drivers.%RESET%
-echo %CYAN%Note: For the latest GPU drivers, please use official apps (NVIDIA/AMD/Intel).%RESET%
-echo.
-
-powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; if (-not (Get-Module -ListAvailable -Name PSWindowsUpdate)) { Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force -Scope CurrentUser -ErrorAction SilentlyContinue | Out-Null; Install-Module -Name PowerShellGet -Force -SkipPublisherCheck -AllowClobber -Scope CurrentUser -ErrorAction SilentlyContinue | Out-Null; Install-Module -Name PSWindowsUpdate -Force -SkipPublisherCheck -AllowClobber -Scope CurrentUser -ErrorAction SilentlyContinue | Out-Null }" >nul 2>&1
-
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Import-Module PSWindowsUpdate -ErrorAction SilentlyContinue; $updates = Get-WindowsUpdate; [array]$drivers = $updates | Where-Object { $_.Categories -match 'Driver' -or $_.Title -match 'Driver' }; if ($drivers.Count -gt 0) { $i = 1; foreach ($d in $drivers) { Write-Host \"[$i] $($d.Title)\"; $i++ }; exit 0 } else { Write-Host 'All drivers are fully up to date!' -ForegroundColor Green; exit 1 }"
-
-if %errorlevel% equ 1 (
-    echo.
-    call :safe_pause
-    goto menu_drivers
-)
-
-echo.
-echo %CYAN%----------------------------------------------------%RESET%
-echo %WHITE%Options:%RESET%
-echo %WHITE%[A]%RESET% Update %GREEN%ALL%RESET% available drivers
-echo %WHITE%[0]%RESET% Back to Main Menu
-echo %CYAN%----------------------------------------------------%RESET%
-echo.
-
-set /p drv_sel=%YELLOW%Enter Driver Index Number or (A) for All: %RESET%
-
-if /i "%drv_sel%"=="0" goto menu_drivers
-
-if /i "%drv_sel%"=="A" (
-    echo.
-    echo %YELLOW%Updating ALL drivers... This might take a while.%RESET%
-    powershell -NoProfile -ExecutionPolicy Bypass -Command "Import-Module PSWindowsUpdate -ErrorAction SilentlyContinue; $updates = Get-WindowsUpdate; [array]$drivers = $updates | Where-Object { $_.Categories -match 'Driver' -or $_.Title -match 'Driver' }; if ($drivers.Count -gt 0) { $drivers | Install-WindowsUpdate -AcceptAll -AutoReboot:$false }"
-    echo.
-    echo %GREEN%[OK] All drivers updated successfully!%RESET%
-    call :safe_pause
-    goto menu_drivers
-)
-
-echo.
-echo %YELLOW%Preparing to install the selected driver...%RESET%
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Import-Module PSWindowsUpdate -ErrorAction SilentlyContinue; $idx = [int]'%drv_sel%' - 1; $updates = Get-WindowsUpdate; [array]$drivers = $updates | Where-Object { $_.Categories -match 'Driver' -or $_.Title -match 'Driver' }; if ($drivers[$idx]) { Write-Host \"Installing: $($drivers[$idx].Title)\" -ForegroundColor Yellow; Install-WindowsUpdate -UpdateID $drivers[$idx].UpdateID -AcceptAll -AutoReboot:$false } else { Write-Host 'Invalid Selection' -ForegroundColor Red }"
-echo.
-echo %GREEN%[OK] Selected driver installation attempt completed.%RESET%
-echo.
+call :run_driver_engine windows-update
 call :safe_pause
 goto menu_drivers
+
+:: ----------------------------------------------------
+:: Driver Center (engine: WinRTP-Drivers.ps1 next to this file)
+:: ----------------------------------------------------
+:driver_smart_install
+cls
+call :run_driver_engine auto
+call :safe_pause
+goto menu_drivers
+
+:driver_scan
+cls
+call :run_driver_engine scan
+call :safe_pause
+goto menu_drivers
+
+:driver_vendor_tools
+cls
+call :ensure_winget
+call :run_driver_engine vendor
+call :safe_pause
+goto menu_drivers
+
+:driver_from_folder
+cls
+call :run_driver_engine folder
+call :safe_pause
+goto menu_drivers
+
+:run_driver_engine
+if not exist "%~dp0WinRTP-Drivers.ps1" (
+    echo %RED%[X] WinRTP-Drivers.ps1 was not found next to this file.%RESET%
+    goto :eof
+)
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0WinRTP-Drivers.ps1" -Action %~1
+goto :eof
 
 :backup_drivers
 cls
@@ -4772,7 +4770,7 @@ echo %GREEN%                 About ^& Contact%RESET%
 echo %CYAN%====================================================%RESET%
 echo.
 echo %YELLOW%        Created By Eng / Khaled Shahien%RESET%
-echo %WHITE%Version:%RESET% 1.7 GUI Edition
+echo %WHITE%Version:%RESET% 1.8 GUI Edition
 echo.
 set "about_any="
 if defined C_WHATSAPP  set "about_any=1" & echo %GREEN%[1]%RESET% WhatsApp  : %C_WHATSAPP%

@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/Version-1.7-blue?style=flat-square">
+  <img alt="Version" src="https://img.shields.io/badge/Version-1.8-blue?style=flat-square">
   <img alt="Windows" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?style=flat-square&logo=windows11&logoColor=white">
   <img alt="Batch" src="https://img.shields.io/badge/Batch%20%2B%20PowerShell-Tool-4D4D4D?style=flat-square">
   <img alt="Administrator" src="https://img.shields.io/badge/Admin-Required-orange?style=flat-square">
@@ -67,7 +67,7 @@
 | 🛠️ **Advanced Tools** | Safe Mode، BIOS/UEFI، DNS، Power Plans، Debloat وأدوات متقدمة |
 | 🩺 **Repair OS** | إصلاح Windows Update وStore والصوت والطباعة وExplorer وخدمات Windows |
 | 🛡️ **Security & Privacy** | Microsoft Defender، Firewall، Hosts وبعض إعدادات الخصوصية |
-| 🧩 **Drivers Manager** | تحديث ونسخ احتياطي واستعادة وإزالة التعريفات |
+| 🧩 **Drivers Manager** | اكتشاف القطع الناقصة تعريف وتثبيتها تلقائيًا، وتحديث ونسخ واستعادة وإزالة التعريفات |
 | 📦 **Apps Manager** | تثبيت وتحديث وحذف ونسخ قائمة البرامج باستخدام Winget |
 | 🔧 **Maintenance Tools** | تشغيل مجموعة كبيرة من أدوات Windows الإدارية والتشخيصية |
 | 👤 **User Accounts** | إنشاء وإدارة وتعديل حسابات Windows المحلية |
@@ -205,7 +205,21 @@
 
 إدارة تعريفات Windows بدون الحاجة إلى برامج تعريفات خارجية:
 
-- البحث عن تحديثات التعريفات المتاحة.
+**🧠 مركز التعريفات (Driver Center):** أول ما تفتح القسم، البرنامج يفحص كل قطع الجهاز ويعرض القطع التي ليس لها تعريف أو بها تعريف تالف، مع الـ **Hardware ID** لكل قطعة واسم الشركة المصنعة لها.
+
+- **التثبيت الذكي للتعريفات:** يبحث عن التعريف المناسب لكل قطعة ويثبته تلقائيًا بالترتيب التالي:
+  1. التعريفات الموجودة أصلًا على الجهاز (Driver Store).
+  2. فولدر **Drivers** على الفلاشة بجوار `WinRTP.exe` أو في جذر أي قرص (بدون إنترنت)، ويثبت **فقط** التعريفات المطابقة للـ Hardware ID الخاص بقطع جهازك.
+  3. **Windows Update** من مايكروسوفت.
+  4. لو فضلت قطع بدون تعريف، يعرض عليك أداة الشركة المصنعة.
+
+  ويعرض عليك إنشاء نقطة استعادة قبل البدء.
+- **أدوات الشركة المصنعة:** يتعرف على ماركة الجهاز (Dell, HP, Lenovo, ASUS, Acer, MSI وغيرها) وعلى Intel و NVIDIA و AMD، ويثبت الأداة الرسمية عبر Winget أو Microsoft Store، أو يفتح صفحة التعريفات الرسمية (لأجهزة Dell تفتح صفحة جهازك مباشرة بالـ Service Tag).
+- **التثبيت من فولدر أو فلاشة:** اختر فولدر التعريفات (أو اتركه يكتشف فولدر Drivers تلقائيًا)، فيثبت التعريفات المطابقة فقط، ويمكنك اختيار إضافة كل التعريفات إن لم يجد تطابقًا.
+
+> 💡 لتجهيز فلاشة تعريفات: ضع فولدر اسمه `Drivers` بجوار `WinRTP.exe` وانسخ بداخله التعريفات بعد فك ضغطها (ملفات `.inf`)، مثل Backup التعريفات الذي يصنعه البرنامج من جهاز آخر بنفس الموديل.
+
+- البحث عن تحديثات التعريفات المتاحة عبر Windows Update (بدون تحميل أي إضافات من الإنترنت).
 - تثبيت تحديثات التعريفات المدعومة.
 - إنشاء **Backup** للتعريفات المثبتة.
 - استعادة التعريفات من Backup سابق.

@@ -33,7 +33,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 $AppRoot   = Split-Path -Parent $PSCommandPath
 $BatPath   = Join-Path $AppRoot 'WindowsRepairToolPro.bat'
 $AvatarPath = Join-Path $AppRoot 'assets\avatar.jpg'
-$Version   = '1.7'
+$Version   = '1.8'
 $CreatedBy = 'Created By Eng / Khaled Shahien'
 
 # ==================================================================
@@ -116,6 +116,25 @@ $Str = @{
         Save          = 'Save report'
         Copied        = 'Device specifications copied to the clipboard.'
         Saved         = 'Report saved: {0}'
+        DrvTitle      = 'Driver Center'
+        DrvScanning   = 'Checking every device for a driver...'
+        DrvScanningSub= 'Looking for parts with a missing or faulty driver.'
+        DrvFailed     = 'Could not read the device list.'
+        DrvAllGood    = 'Every device has a working driver'
+        DrvAllGoodSub = 'Nothing is missing. You can still look for newer drivers with Smart install or the maker tools.'
+        DrvNeed       = '{0} device(s) need a driver'
+        DrvNeedSub    = 'Click Smart install: it finds and installs the right driver for each part automatically.'
+        DrvLaptop     = 'Laptop'
+        DrvDesktop    = 'Desktop'
+        DrvSmart      = 'Smart install'
+        DrvMaker      = '{0} tools'
+        DrvMakerAny   = 'Maker tools'
+        DrvFolder     = 'From USB folder'
+        DrvWU         = 'Windows Update'
+        DrvCode       = 'Problem code {0}'
+        DrvSources    = 'Sources, in order: drivers already on this PC, a Drivers folder on the USB stick, Microsoft Windows Update, then the maker''s official tool.'
+        DrvFolderFound= 'Drivers folder found: {0}'
+        DrvFolderTip  = 'Tip: put a folder named Drivers next to WinRTP.exe on the USB stick to install drivers without internet.'
         CreatedName   = 'Eng / Khaled Shahien'
     }
     ar = @{
@@ -176,6 +195,25 @@ $Str = @{
         Save          = 'حفظ تقرير'
         Copied        = 'تم نسخ مواصفات الجهاز إلى الحافظة.'
         Saved         = 'تم حفظ التقرير: {0}'
+        DrvTitle      = 'مركز التعريفات'
+        DrvScanning   = 'جارِ فحص تعريفات كل قطع الجهاز...'
+        DrvScanningSub= 'البحث عن القطع التي ينقصها تعريف أو بها تعريف تالف.'
+        DrvFailed     = 'تعذّرت قراءة قائمة الأجهزة.'
+        DrvAllGood    = 'كل القطع لها تعريفات تعمل'
+        DrvAllGoodSub = 'لا يوجد تعريف ناقص. ويمكنك البحث عن تعريفات أحدث عبر التثبيت الذكي أو أدوات الشركة المصنعة.'
+        DrvNeed       = '{0} قطعة تحتاج إلى تعريف'
+        DrvNeedSub    = 'اضغط التثبيت الذكي: يبحث عن التعريف المناسب لكل قطعة ويثبته تلقائيًا.'
+        DrvLaptop     = 'لابتوب'
+        DrvDesktop    = 'كمبيوتر مكتبي'
+        DrvSmart      = 'التثبيت الذكي'
+        DrvMaker      = 'أدوات {0}'
+        DrvMakerAny   = 'أدوات الشركة المصنعة'
+        DrvFolder     = 'من فولدر الفلاشة'
+        DrvWU         = 'Windows Update'
+        DrvCode       = 'كود المشكلة {0}'
+        DrvSources    = 'مصادر التعريفات بالترتيب: التعريفات الموجودة على الجهاز، ثم فولدر Drivers على الفلاشة، ثم Windows Update من مايكروسوفت، ثم الأداة الرسمية للشركة المصنعة.'
+        DrvFolderFound= 'تم العثور على فولدر تعريفات: {0}'
+        DrvFolderTip  = 'نصيحة: ضع فولدر اسمه Drivers بجوار WinRTP.exe على الفلاشة لتثبيت التعريفات بدون إنترنت.'
         CreatedName   = 'Eng / Khaled Shahien'
     }
 }
@@ -192,7 +230,7 @@ $Categories = @(
     @{ Id='advanced';    Glyph=0xE713; Color='#A78BFA'; en='Advanced Tools';        ar='أدوات متقدمة';            enSub='Power plans, boot options, DNS, updates and more.';                 arSub='خطط الطاقة وخيارات الإقلاع و DNS والتحديثات والمزيد.' }
     @{ Id='repair';      Glyph=0xE90F; Color='#F472B6'; en='Repair OS';             ar='إصلاح النظام';            enSub='Fix Windows Update, Store, audio, printers and services.';          arSub='إصلاح التحديثات والمتجر والصوت والطابعات والخدمات.' }
     @{ Id='security';    Glyph=0xEA18; Color='#34D399'; en='Security & Privacy';    ar='الحماية والخصوصية';       enSub='Defender scans, firewall, hosts file and telemetry.';               arSub='فحص Defender والجدار الناري وملف Hosts والتتبع.' }
-    @{ Id='drivers';     Glyph=0xE950; Color='#FBBF24'; en='Drivers Manager';       ar='إدارة التعريفات';         enSub='Update, back up, restore and remove drivers.';                      arSub='تحديث ونسخ واستعادة وإزالة التعريفات.' }
+    @{ Id='drivers';     Glyph=0xE950; Color='#FBBF24'; en='Drivers Manager';       ar='إدارة التعريفات';         enSub='Detect parts, install missing drivers, update, back up and restore.'; arSub='اكتشاف القطع وتثبيت التعريفات الناقصة وتحديثها ونسخها واستعادتها.' }
     @{ Id='apps';        Glyph=0xE71D; Color='#22D3EE'; en='Apps Manager';          ar='إدارة البرامج';           enSub='Install, update and remove programs silently with Winget.';         arSub='تثبيت وتحديث وحذف البرامج بصمت عبر Winget.' }
     @{ Id='maintenance'; Glyph=0xE912; Color='#94A3B8'; en='Maintenance Tools';     ar='أدوات الصيانة';           enSub='Open built-in Windows admin and diagnostic tools instantly.';       arSub='فتح أدوات ويندوز الإدارية والتشخيصية مباشرة.' }
     @{ Id='users';       Glyph=0xE716; Color='#FB923C'; en='User Accounts';         ar='حسابات المستخدمين';       enSub='Create and manage local Windows accounts.';                         arSub='إنشاء وإدارة حسابات ويندوز المحلية.' }
@@ -284,7 +322,11 @@ Add-Tool security disable_telemetry      1 'Disable Telemetry'              'إ�
 Add-Tool security enable_telemetry       0 'Enable Telemetry'               'تشغيل التتبع (Telemetry)'           'Restores default telemetry settings.'                              'يعيد إعدادات التتبع الافتراضية.'
 
 # --- Drivers ---
-Add-Tool drivers driver_updater              1 'Check & Install Driver Updates' 'تحديث التعريفات'              'Finds and installs driver updates via Windows Update.'       'يبحث عن تحديثات التعريفات ويثبتها عبر Windows Update.'
+Add-Tool drivers driver_smart_install        1 'Smart Driver Install'           'التثبيت الذكي للتعريفات'      'Finds every part without a driver and installs the right one automatically.' 'يكتشف القطع التي ليس لها تعريف ويثبت التعريف المناسب تلقائيًا.'
+Add-Tool drivers driver_scan                 0 'Scan for Missing Drivers'       'فحص القطع الناقصة تعريف'      'Lists devices with a missing or faulty driver and their Hardware IDs.'      'يعرض القطع التي ينقصها تعريف أو بها مشكلة مع الـ Hardware ID.'
+Add-Tool drivers driver_vendor_tools         0 'Manufacturer Driver Tools'      'أدوات الشركة المصنعة'         'Detects Dell, HP, Lenovo, ASUS, Acer, MSI, Intel... and installs their official updater.' 'يتعرف على Dell و HP و Lenovo و ASUS و Acer و MSI و Intel ويثبت أداة التعريفات الرسمية.'
+Add-Tool drivers driver_from_folder          1 'Install Drivers from USB Folder' 'تثبيت التعريفات من الفلاشة'  'Offline: installs only the drivers that match your devices from a folder.' 'بدون إنترنت: يثبت من فولدر التعريفات المطابقة لقطع جهازك فقط.'
+Add-Tool drivers driver_updater              1 'Windows Update Drivers'         'تعريفات Windows Update'       'Finds and installs drivers from Microsoft Windows Update.'   'يبحث عن التعريفات في Windows Update من مايكروسوفت ويثبتها.'
 Add-Tool drivers backup_drivers              0 'Backup All Drivers'             'نسخ احتياطي لكل التعريفات'    'Exports every installed driver to a folder.'                 'يصدّر كل التعريفات المثبتة إلى مجلد.'
 Add-Tool drivers restore_drivers             1 'Restore Drivers from Backup'    'استعادة التعريفات'            'Installs drivers from a previous backup.'                    'يثبت التعريفات من نسخة احتياطية سابقة.'
 Add-Tool drivers drivers_uninstaller_wizard  2 'Uninstall a Driver'             'إزالة تعريف معين'             'Removes a specific third-party driver.'                      'يزيل تعريفًا محددًا من الجهاز.'
@@ -677,7 +719,7 @@ function CatSub($c)  { if ($script:Lang -eq 'ar') { $c.arSub } else { $c.enSub }
         </Grid.RowDefinitions>
 
         <Grid Grid.Row="0">
-          <TextBlock x:Name="TitleBarText" Text="Windows Repair Tool Pro v1.7  ·  Created By Eng / Khaled Shahien" Foreground="#5F6887" FontSize="11.5"
+          <TextBlock x:Name="TitleBarText" Text="Windows Repair Tool Pro v1.8  ·  Created By Eng / Khaled Shahien" Foreground="#5F6887" FontSize="11.5"
                      VerticalAlignment="Center" Margin="32,0,0,0"/>
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" FlowDirection="LeftToRight">
             <Button x:Name="BtnMin" Style="{StaticResource WinBtn}" Content="&#xE921;"/>
@@ -1800,6 +1842,304 @@ function New-SpecSection {
 }
 
 # ------------------------------------------------------------------
+# Driver Center (Drivers page): background device scan + panel
+# The install work itself is done by WinRTP-Drivers.ps1 through the batch engine.
+# ------------------------------------------------------------------
+$DriverScanText = @'
+$r = [pscustomobject]@{ Ok = $true; Maker = ''; Model = ''; Brand = ''; Laptop = $false; Problems = @(); Folders = @() }
+$ven = @{ '8086'='Intel'; '8087'='Intel'; '10DE'='NVIDIA'; '1002'='AMD'; '1022'='AMD'; '10EC'='Realtek'; '0BDA'='Realtek'; '14E4'='Broadcom';
+          '168C'='Qualcomm Atheros'; '0CF3'='Qualcomm Atheros'; '17CB'='Qualcomm'; '14C3'='MediaTek'; '0E8D'='MediaTek'; '1B21'='ASMedia';
+          '06CB'='Synaptics'; '04F3'='Elan'; '27C6'='Goodix'; '138A'='Synaptics'; '1217'='O2 Micro'; '1969'='Killer'; '13D3'='AzureWave' }
+try {
+    $cs = Get-CimInstance Win32_ComputerSystem
+    $r.Maker = ([string]$cs.Manufacturer).Trim()
+    $r.Model = ([string]$cs.Model).Trim()
+    if ($r.Maker -match 'Lenovo') {
+        $csp = Get-CimInstance Win32_ComputerSystemProduct -ErrorAction SilentlyContinue
+        if ($csp -and $csp.Version) { $r.Model = ([string]$csp.Version).Trim() }
+    }
+    $mk = $r.Maker
+    if ($mk -match 'To Be Filled|System manufacturer|Default string|^O\.?E\.?M') {
+        $bb = Get-CimInstance Win32_BaseBoard -ErrorAction SilentlyContinue
+        if ($bb) { $mk = [string]$bb.Manufacturer }
+    }
+    switch -Regex ($mk) {
+        'Dell'             { $r.Brand = 'Dell'; break }
+        'Hewlett|^HP'      { $r.Brand = 'HP'; break }
+        'Lenovo'           { $r.Brand = 'Lenovo'; break }
+        'ASUS'             { $r.Brand = 'ASUS'; break }
+        'Acer'             { $r.Brand = 'Acer'; break }
+        'Micro-Star|MSI'   { $r.Brand = 'MSI'; break }
+        'Samsung'          { $r.Brand = 'Samsung'; break }
+        'Huawei|HONOR'     { $r.Brand = 'Huawei'; break }
+        'Toshiba|Dynabook' { $r.Brand = 'Dynabook'; break }
+        'Microsoft'        { $r.Brand = 'Surface'; break }
+        'Gigabyte'         { $r.Brand = 'Gigabyte'; break }
+    }
+    $enc = Get-CimInstance Win32_SystemEnclosure -ErrorAction SilentlyContinue
+    if ($enc) { foreach ($t in @($enc.ChassisTypes)) { if (@(8, 9, 10, 11, 12, 14, 18, 21, 30, 31, 32) -contains [int]$t) { $r.Laptop = $true } } }
+
+    $list = @()
+    foreach ($d in @(Get-CimInstance Win32_PnPEntity -Filter 'ConfigManagerErrorCode <> 0' -ErrorAction Stop)) {
+        $code = [int]$d.ConfigManagerErrorCode
+        if ($code -eq 0 -or $code -eq 22 -or $code -eq 45) { continue }
+        $hw = @($d.HardwareID | Where-Object { $_ })
+        $first = ''
+        if ($hw.Count -gt 0) { $first = [string]$hw[0] } elseif ($d.PNPDeviceID) { $first = [string]$d.PNPDeviceID }
+        $v = ''
+        if ($first -match '(?:VEN_|VID_)([0-9A-F]{4})') { $id = $Matches[1].ToUpper(); if ($ven.ContainsKey($id)) { $v = $ven[$id] } }
+        $name = [string]$d.Name
+        if (-not $name) { $name = '' }
+        $list += [pscustomobject]@{ Name = $name; Code = $code; Hw = $first; Vendor = $v; Class = [string]$d.PNPClass }
+    }
+    $r.Problems = $list
+
+    $cands = @()
+    if ($env:WINRTP_HOME) { $cands += (Join-Path $env:WINRTP_HOME 'Drivers') }
+    foreach ($ld in @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=2 OR DriveType=3' -ErrorAction SilentlyContinue)) {
+        foreach ($n in @('Drivers', 'WinRTP\Drivers')) { $cands += (Join-Path ([string]$ld.DeviceID + '\') $n) }
+    }
+    $found = @()
+    foreach ($c in $cands) { if ((Test-Path -LiteralPath $c -PathType Container) -and ($found -notcontains $c)) { $found += $c } }
+    $r.Folders = $found
+} catch { $r.Ok = $false }
+$r
+'@
+
+$DrvProblemText = @{
+    1  = @('Not configured correctly', 'غير مضبوط بشكل صحيح')
+    3  = @('Driver may be corrupted', 'التعريف قد يكون تالفًا')
+    10 = @('Device cannot start', 'القطعة لا تستطيع العمل')
+    12 = @('Not enough free resources', 'لا توجد موارد كافية')
+    14 = @('Needs a restart', 'يحتاج إعادة تشغيل')
+    18 = @('Driver must be reinstalled', 'يجب إعادة تثبيت التعريف')
+    24 = @('Device not present or not working', 'القطعة غير موجودة أو لا تعمل')
+    28 = @('No driver installed', 'لا يوجد تعريف مثبت')
+    31 = @('Driver could not load', 'تعذّر تحميل التعريف')
+    32 = @('Driver service is disabled', 'خدمة التعريف معطلة')
+    37 = @('Driver failed to start', 'فشل تشغيل التعريف')
+    39 = @('Driver is corrupted or missing', 'التعريف تالف أو مفقود')
+    43 = @('Device reported a problem and was stopped', 'القطعة أبلغت عن مشكلة وتم إيقافها')
+    48 = @('Driver blocked (known issue)', 'التعريف محظور لمشكلة معروفة')
+    52 = @('Driver is not digitally signed', 'التعريف غير موقّع رقميًا')
+}
+function Get-DrvProblemText([int]$code) {
+    $e = $DrvProblemText[$code]
+    if ($e) { if ($script:Lang -eq 'ar') { return $e[1] } else { return $e[0] } }
+    return ((T 'DrvCode') -f $code)
+}
+
+$script:Drv = $null
+$script:DrvBusy = $false
+$script:DrvPS = $null
+$script:DrvAsync = $null
+$script:DrvTimer = $null
+function Start-DriverScan {
+    if ($script:DrvBusy) { return }
+    $script:DrvBusy = $true
+    try {
+        $ps = [PowerShell]::Create()
+        [void]$ps.AddScript($DriverScanText)
+        $script:DrvPS = $ps
+        $script:DrvAsync = $ps.BeginInvoke()
+    } catch {
+        $script:DrvBusy = $false
+        $script:Drv = [pscustomobject]@{ Ok = $false }
+        return
+    }
+    if (-not $script:DrvTimer) {
+        $script:DrvTimer = New-Object Windows.Threading.DispatcherTimer
+        $script:DrvTimer.Interval = [TimeSpan]::FromMilliseconds(300)
+        $script:DrvTimer.Add_Tick({
+            if (-not $script:DrvAsync -or -not $script:DrvAsync.IsCompleted) { return }
+            $script:DrvTimer.Stop()
+            $res = @()
+            try { $res = @($script:DrvPS.EndInvoke($script:DrvAsync)) } catch { }
+            try { $script:DrvPS.Dispose() } catch { }
+            $script:DrvPS = $null; $script:DrvAsync = $null
+            if ($res.Count -gt 0) { $script:Drv = $res[0] } else { $script:Drv = [pscustomobject]@{ Ok = $false } }
+            $script:DrvBusy = $false
+            if ($script:CurrentPage -eq 'drivers' -and $ui.SearchBox.Text.Length -eq 0) { Show-Category 'drivers' -KeepScroll }
+        })
+    }
+    $script:DrvTimer.Start()
+}
+
+function New-DrvButton([int]$glyph, [string]$text, [string]$label, [bool]$primary = $false) {
+    $tool = $Tools | Where-Object { $_.Label -eq $label } | Select-Object -First 1
+    $b = New-Object Windows.Controls.Button
+    $b.Style = $window.FindResource('Pill')
+    $b.Height = 38
+    $b.Margin = Thk 0 0 10 10
+    $b.Tag = $tool
+    if ($tool) { $b.ToolTip = Desc $tool }
+    $sp = New-Object Windows.Controls.StackPanel
+    $sp.Orientation = 'Horizontal'
+    $fg = '#DDE2F2'; $gc = '#FBBF24'
+    if ($primary) {
+        $b.Background = $window.FindResource('AccentGrad')
+        $fg = '#FFFFFF'; $gc = '#FFFFFF'
+        $b.Padding = Thk 8 0 8 0
+    } else {
+        $b.Background = Brush '#1C2338'
+    }
+    $g = New-Glyph $glyph 13 $gc
+    $g.Margin = Thk 0 0 8 0
+    [void]$sp.Children.Add($g)
+    $t = New-Text -Text $text -Size 13 -Color $fg -Weight SemiBold
+    $t.VerticalAlignment = 'Center'
+    [void]$sp.Children.Add($t)
+    $b.Content = $sp
+    $b.Add_Click({ if ($this.Tag) { Invoke-Tool $this.Tag } })
+    return $b
+}
+
+function New-DriverPanel {
+    $d = $script:Drv
+    $amber = '#FBBF24'
+    $card = New-Object Windows.Controls.Border
+    $card.CornerRadius = New-Object Windows.CornerRadius(16)
+    $card.Background = Brush '#141A2C'
+    $card.BorderBrush = Brush (Alpha $amber '55')
+    $card.BorderThickness = Thk 1
+    $card.Padding = Thk 22 18 22 16
+    $card.Margin = Thk 8 0 8 10
+    $sp = New-Object Windows.Controls.StackPanel
+
+    # header: chip, title + device line, refresh
+    $hd = New-Object Windows.Controls.DockPanel
+    $chip = New-Chip 0xE950 $amber 46
+    $chip.Margin = Thk 0 0 14 0
+    [Windows.Controls.DockPanel]::SetDock($chip, 'Left')
+    [void]$hd.Children.Add($chip)
+    $rf = New-PillButton 0xE72C (T 'Refresh') { $script:Drv = $null; Show-Category 'drivers' -KeepScroll; Start-DriverScan } (-not $script:DrvBusy)
+    $rf.VerticalAlignment = 'Center'
+    [Windows.Controls.DockPanel]::SetDock($rf, 'Right')
+    [void]$hd.Children.Add($rf)
+    $ht = New-Object Windows.Controls.StackPanel
+    $ht.VerticalAlignment = 'Center'
+    [void]$ht.Children.Add((New-Text -Text (T 'DrvTitle') -Size 18 -Color '#F2F4FB' -Weight Bold))
+    if ($d -and $d.Ok) {
+        $kind = T 'DrvDesktop'
+        if ($d.Laptop) { $kind = T 'DrvLaptop' }
+        $line = New-Object Windows.Controls.StackPanel
+        $line.Orientation = 'Horizontal'
+        $dev = $d.Model
+        if ($d.Maker -and $dev -notlike ($d.Maker + '*')) { $dev = $d.Maker + '  ' + $dev }
+        $mm = New-Text -Text $dev.Trim() -Size 12.5 -Color '#AEB6D3'
+        $mm.FlowDirection = 'LeftToRight'
+        [void]$line.Children.Add($mm)
+        [void]$line.Children.Add((New-Text -Text ('   ·   ' + $kind) -Size 12.5 -Color '#8790B0'))
+        [void]$ht.Children.Add($line)
+    } else {
+        [void]$ht.Children.Add((New-Text -Text (T 'DrvScanningSub') -Size 12.5 -Color '#8790B0'))
+    }
+    [void]$hd.Children.Add($ht)
+    [void]$sp.Children.Add($hd)
+
+    # status
+    $st = New-Object Windows.Controls.Border
+    $st.CornerRadius = New-Object Windows.CornerRadius(12)
+    $st.Padding = Thk 16 12 16 12
+    $st.Margin = Thk 0 16 0 0
+    $sd = New-Object Windows.Controls.DockPanel
+    $probs = @()
+    if ($null -eq $d) {
+        $color = '#7C9CFF'; $glyph = 0xE9D9; $title = T 'DrvScanning'; $sub = T 'DrvScanningSub'
+    } elseif (-not $d.Ok) {
+        $color = '#F87171'; $glyph = 0xEA39; $title = T 'DrvFailed'; $sub = ''
+    } else {
+        $probs = @($d.Problems)
+        if ($probs.Count -eq 0) { $color = '#34D399'; $glyph = 0xE73E; $title = T 'DrvAllGood'; $sub = T 'DrvAllGoodSub' }
+        else { $color = $amber; $glyph = 0xE7BA; $title = (T 'DrvNeed') -f $probs.Count; $sub = T 'DrvNeedSub' }
+    }
+    $st.Background = Brush (Alpha $color '1A')
+    $sg = New-Glyph $glyph 22 $color
+    $sg.Margin = Thk 0 0 14 0
+    [Windows.Controls.DockPanel]::SetDock($sg, 'Left')
+    [void]$sd.Children.Add($sg)
+    $stx = New-Object Windows.Controls.StackPanel
+    $stx.VerticalAlignment = 'Center'
+    [void]$stx.Children.Add((New-Text -Text $title -Size 15 -Color $color -Weight SemiBold))
+    if ($sub) { [void]$stx.Children.Add((New-Text -Text $sub -Size 12.3 -Color '#AEB6D3' -Wrap)) }
+    [void]$sd.Children.Add($stx)
+    $st.Child = $sd
+    [void]$sp.Children.Add($st)
+
+    # devices that need a driver
+    if ($probs.Count -gt 0) {
+        $list = New-Object Windows.Controls.StackPanel
+        $list.Margin = Thk 0 8 0 0
+        $first = $true
+        foreach ($p in $probs) {
+            if (-not $first) {
+                $sep = New-Object Windows.Controls.Border
+                $sep.Height = 1
+                $sep.Background = Brush '#20273F'
+                [void]$list.Children.Add($sep)
+            }
+            $first = $false
+            $row = New-Object Windows.Controls.DockPanel
+            $row.Margin = Thk 4 10 4 10
+            $ic = New-Chip 0xE964 $amber 34
+            $ic.VerticalAlignment = 'Top'
+            $ic.Margin = Thk 0 2 14 0
+            [Windows.Controls.DockPanel]::SetDock($ic, 'Left')
+            [void]$row.Children.Add($ic)
+            $vb = $null
+            if ($p.Vendor) {
+                $vb = New-Badge $p.Vendor '#9DB0FF'
+                [Windows.Controls.DockPanel]::SetDock($vb, 'Right')
+                [void]$row.Children.Add($vb)
+            }
+            $tx = New-Object Windows.Controls.StackPanel
+            $nm = $p.Name
+            if (-not $nm) { $nm = '?' }
+            [void]$tx.Children.Add((New-Text -Text $nm -Size 13.8 -Color '#F2F4FB' -Weight SemiBold -Wrap))
+            [void]$tx.Children.Add((New-Text -Text (Get-DrvProblemText $p.Code) -Size 12.3 -Color $amber))
+            if ($p.Hw) {
+                $hw = New-Text -Text $p.Hw -Size 11.5 -Color '#6F7896' -Trim
+                $hw.FontFamily = New-Object Windows.Media.FontFamily 'Cascadia Mono, Consolas'
+                $hw.ToolTip = $p.Hw
+                $hw.Margin = Thk 0 2 0 0
+                $hw.FlowDirection = 'LeftToRight'
+                $hw.HorizontalAlignment = 'Left'   # resolves to the reading side in both languages
+                [void]$tx.Children.Add($hw)
+            }
+            [void]$row.Children.Add($tx)
+            [void]$list.Children.Add($row)
+        }
+        [void]$sp.Children.Add($list)
+    }
+
+    # actions
+    $acts = New-Object Windows.Controls.WrapPanel
+    $acts.Margin = Thk 0 14 0 0
+    [void]$acts.Children.Add((New-DrvButton 0xE945 (T 'DrvSmart') 'driver_smart_install' $true))
+    $mk = T 'DrvMakerAny'
+    if ($d -and $d.Ok -and $d.Brand) { $mk = (T 'DrvMaker') -f $d.Brand }
+    [void]$acts.Children.Add((New-DrvButton 0xE7F8 $mk 'driver_vendor_tools'))
+    [void]$acts.Children.Add((New-DrvButton 0xE88E (T 'DrvFolder') 'driver_from_folder'))
+    [void]$acts.Children.Add((New-DrvButton 0xE895 (T 'DrvWU') 'driver_updater'))
+    [void]$sp.Children.Add($acts)
+
+    # where drivers come from
+    $note = New-Text -Text (T 'DrvSources') -Size 12 -Color '#8790B0' -Wrap
+    $note.Margin = Thk 0 4 0 0
+    [void]$sp.Children.Add($note)
+    if ($d -and $d.Ok) {
+        $fs = @($d.Folders)
+        if ($fs.Count -gt 0) { $ft = New-Text -Text ((T 'DrvFolderFound') -f ($fs -join '   |   ')) -Size 12 -Color '#34D399' -Wrap }
+        else { $ft = New-Text -Text (T 'DrvFolderTip') -Size 12 -Color '#7D86A6' -Wrap }
+        $ft.Margin = Thk 0 4 0 0
+        [void]$sp.Children.Add($ft)
+    }
+
+    $card.Child = $sp
+    return $card
+}
+
+# ------------------------------------------------------------------
 # Pages
 # ------------------------------------------------------------------
 $script:CurrentPage = 'home'
@@ -1933,12 +2273,17 @@ function Show-Home([switch]$KeepScroll) {
     if ($KeepScroll) { $ui.Body.UpdateLayout(); $ui.Body.ScrollToVerticalOffset($offset) } else { $ui.Body.ScrollToTop() }
 }
 
-function Show-Category([string]$id) {
+function Show-Category([string]$id, [switch]$KeepScroll) {
+    $offset = $ui.Body.VerticalOffset
     Reset-Body
     $c = $CatMap[$id]
     $items = @($Tools | Where-Object { $_.Cat -eq $id })
     Set-Header (CatName $c) (Join-Sub (CatSub $c) ((T 'ToolCount') -f $items.Count))
     $root = New-Object Windows.Controls.StackPanel
+    if ($id -eq 'drivers') {
+        if ($null -eq $script:Drv -and -not $script:DrvBusy) { Start-DriverScan }
+        [void]$root.Children.Add((New-DriverPanel))
+    }
     $currentSec = $null
     $wrap = $null
     foreach ($t in $items) {
@@ -1955,7 +2300,7 @@ function Show-Category([string]$id) {
         [void]$wrap.Children.Add((New-ToolCard $t))
     }
     $ui.Body.Content = $root
-    $ui.Body.ScrollToTop()
+    if ($KeepScroll) { $ui.Body.UpdateLayout(); $ui.Body.ScrollToVerticalOffset($offset) } else { $ui.Body.ScrollToTop() }
 }
 
 function Show-Search([string]$q) {
@@ -2232,6 +2577,8 @@ $ui.BtnClose.Add_Click({ $window.Close() })
 $window.Add_Closed({
     if ($script:SpecTimer) { $script:SpecTimer.Stop() }
     if ($script:SpecPS) { try { [void]$script:SpecPS.BeginStop($null, $null) } catch { } }
+    if ($script:DrvTimer) { $script:DrvTimer.Stop() }
+    if ($script:DrvPS) { try { [void]$script:DrvPS.BeginStop($null, $null) } catch { } }
 })
 $window.Add_StateChanged({
     if ($window.WindowState -eq 'Maximized') {
@@ -2256,6 +2603,7 @@ $window.Add_PreviewKeyDown({
 $ui.Body.Add_SizeChanged({ Update-ItemWidth })
 $window.Add_ContentRendered({
     Start-SpecScan
+    Start-DriverScan
     $window.Dispatcher.BeginInvoke([Action]{
         $script:Sys = Get-SysInfo
         if ($script:CurrentPage -eq 'home' -and $ui.SearchBox.Text.Length -eq 0) { Show-Home }
