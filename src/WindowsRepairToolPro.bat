@@ -68,7 +68,7 @@ if /i "%~1"=="--run" (
 if defined WRTP_GUI exit
 cls
 echo %CYAN%====================================================%RESET%
-echo %GREEN%            Windows Repair Tool Pro v2.0%RESET%
+echo %GREEN%            Windows Repair Tool Pro v2.1%RESET%
 echo %YELLOW%        Created By Eng / Khaled Shahien%RESET%
 echo %CYAN%====================================================%RESET%
 echo.
@@ -84,7 +84,8 @@ echo %WHITE%[7]%RESET% Silent Apps Installer (Winget)
 echo %WHITE%[8]%RESET% Windows Maintenance Tools
 echo %WHITE%[9]%RESET% User Accounts Manager
 echo %WHITE%[10]%RESET% Windows Tweaks (Performance ^& UI)
-echo %WHITE%[11]%RESET% Windows ^& Office Licensing %YELLOW%[NEW]%RESET%
+echo %WHITE%[11]%RESET% Windows ^& Office Licensing
+echo %WHITE%[12]%RESET% Laptop Test (screen, keyboard, battery, ports...) %YELLOW%[NEW]%RESET%
 echo.
 echo %WHITE%[A]%RESET% About ^& Contact
 echo %RED%[E]%RESET% Exit
@@ -104,6 +105,7 @@ if "%choice%"=="8" goto menu_maintenance
 if "%choice%"=="9" goto menu_users
 if "%choice%"=="10" goto menu_tweaks
 if "%choice%"=="11" goto menu_windows_office
+if "%choice%"=="12" goto laptop_test
 
 if /i "%choice%"=="a" goto about
 if /i "%choice%"=="g" goto open_gui
@@ -2440,7 +2442,7 @@ echo %GREEN%[10]%RESET% WhatsApp Desktop
 echo.
 echo %CYAN%----------------------------------------------------%RESET%
 echo %GREEN%[S]%RESET% %CYAN%Search ^& Install Custom App (Write App Name)%RESET%
-echo %YELLOW%[A] Install ALL Basic Apps (4, 7, 11, 12, 16)%RESET%
+echo %YELLOW%[A] Apps Bundle: pick from 44 programs and install them in one go%RESET%
 echo %CYAN%[B] Backup Installed Apps List (Export)%RESET%
 echo %CYAN%[R] Restore Apps From Backup (Import)%RESET%
 echo %RED%[0] Back to Main Menu%RESET%
@@ -2602,23 +2604,44 @@ call :safe_pause
 goto menu_apps
 
 :install_all_apps
-call :ensure_winget
 cls
-echo %YELLOW%Installing All Basic Apps (Chrome, IDM, VLC, WinRAR, 7-Zip)...%RESET%
-echo %WHITE%This will take a few minutes, please don't close the window...%RESET%
-echo.
-set "fail_count=0"
-for %%g in (Google.Chrome Tonec.InternetDownloadManager VideoLAN.VLC RARLab.WinRAR 7zip.7zip) do call :install_pkg %%g
+call :ensure_winget
+call :run_apps_engine menu
+call :safe_pause
+goto menu_apps
 
-echo.
-if %fail_count% equ 0 (
-    echo %GREEN%[OK] All Basic Apps Installed Successfully!%RESET%
+:apps_bundle
+cls
+call :ensure_winget
+if defined app_id (
+    call :run_apps_engine install "%app_id%"
 ) else (
-    echo %YELLOW%[!] Finished, but some apps failed to install. Failed count: %fail_count%%RESET%
-    echo %WHITE%Check your internet connection and try again.%RESET%
+    call :run_apps_engine menu
 )
 call :safe_pause
 goto menu_apps
+
+:run_apps_engine
+if not exist "%~dp0WinRTP-Apps.ps1" (
+    echo %RED%[X] WinRTP-Apps.ps1 was not found next to this file.%RESET%
+    goto :eof
+)
+if "%~1"=="install" (
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0WinRTP-Apps.ps1" -Action install -ListFile "%~2"
+) else (
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0WinRTP-Apps.ps1" -Action menu
+)
+goto :eof
+
+:laptop_test
+if not exist "%~dp0WinRTP-LaptopTest.ps1" (
+    echo %RED%[X] WinRTP-LaptopTest.ps1 was not found next to this file.%RESET%
+    call :safe_pause
+    goto menu
+)
+echo %GREEN%Opening the Laptop Test window...%RESET%
+start "" /min powershell -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0WinRTP-LaptopTest.ps1"
+goto menu
 
 
 :apps_uninstaller_wizard
@@ -4787,7 +4810,7 @@ echo %GREEN%                 About ^& Contact%RESET%
 echo %CYAN%====================================================%RESET%
 echo.
 echo %YELLOW%        Created By Eng / Khaled Shahien%RESET%
-echo %WHITE%Version:%RESET% 2.0 GUI Edition
+echo %WHITE%Version:%RESET% 2.1 GUI Edition
 echo.
 set "about_any="
 if defined C_WHATSAPP  set "about_any=1" & echo %GREEN%[1]%RESET% WhatsApp  : %C_WHATSAPP%

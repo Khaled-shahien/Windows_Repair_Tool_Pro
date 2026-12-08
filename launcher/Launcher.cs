@@ -15,8 +15,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("Eng / Khaled Shahien")]
 [assembly: AssemblyProduct("WinRTP - Windows Repair Tool Pro")]
 [assembly: AssemblyCopyright("(c) 2026 Eng / Khaled Shahien")]
-[assembly: AssemblyVersion("2.0.0.0")]
-[assembly: AssemblyFileVersion("2.0.0.0")]
+[assembly: AssemblyVersion("2.1.0.0")]
+[assembly: AssemblyFileVersion("2.1.0.0")]
 
 static class WinRtpLauncher
 {
@@ -24,6 +24,9 @@ static class WinRtpLauncher
     static readonly string[][] Files = new string[][] {
         new[] { "WinRTP-GUI.ps1",            "WinRTP-GUI.ps1" },
         new[] { "WinRTP-Drivers.ps1",        "WinRTP-Drivers.ps1" },
+        new[] { "WinRTP-Apps.ps1",           "WinRTP-Apps.ps1" },
+        new[] { "WinRTP-Apps.csv",           "WinRTP-Apps.csv" },
+        new[] { "WinRTP-LaptopTest.ps1",     "WinRTP-LaptopTest.ps1" },
         new[] { "WindowsRepairToolPro.bat",  "WindowsRepairToolPro.bat" },
         new[] { "WinRTP-GUI.bat",            "WinRTP-GUI.bat" },
         new[] { "Readme.md",                 "Readme.md" },

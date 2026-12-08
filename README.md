@@ -1,7 +1,7 @@
 # Windows Repair Tool Pro
 
 Windows Repair Tool Pro (WinRTP) is a Windows maintenance toolkit that gathers
-151 repair, cleanup, disk, network, driver, app and tweak tools behind one
+165 repair, cleanup, disk, network, driver, app, laptop test and tweak tools behind one
 modern Arabic/English desktop interface. It also shows a detailed report of the
 PC's hardware and software, and ships as a single `WinRTP.exe` that runs
 directly from a USB stick.
@@ -22,16 +22,30 @@ Captured from the running app on Windows 11.
 |:---:|:---:|
 | <img src="docs/screenshots/09-drivers-en.png" width="200" alt="Driver Center listing devices without a driver and the install buttons"> | <img src="docs/screenshots/10-drivers-ar.png" width="200" alt="Driver Center in Arabic"> |
 
+| App Store | Laptop Test | Keyboard test | Battery health |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/screenshots/11-apps-en.png" width="200" alt="App Store with programs grouped by type and an install selected button"> | <img src="docs/screenshots/12-laptop-test-ar.png" width="200" alt="Laptop Test category in Arabic"> | <img src="docs/screenshots/13-keyboard-test-en.png" width="200" alt="Keyboard test where pressed keys turn green"> | <img src="docs/screenshots/14-battery-test-en.png" width="200" alt="Battery health with wear, cycle count and live power"> |
+
 ## Features
 
-- 151 tools in 11 categories: Optimize OS, Disk, Advanced, Repair, Security &
-  Privacy, Drivers, Apps (Winget), Maintenance, User Accounts, Tweaks, and
+- 165 tools in 12 categories: Optimize OS, Disk, Advanced, Repair, Security &
+  Privacy, Drivers, Laptop Test, Apps (Winget), Maintenance, User Accounts, Tweaks, and
   Windows & Office (activation with your own keys only)
 - Driver Center: finds every device with a missing or faulty driver and
   installs the right one, first from drivers already on the PC, then from a
   `Drivers` folder on the USB stick (matched by Hardware ID, works offline),
   then through the laptop maker's official tool, then from Microsoft Windows
   Update
+- App Store: pick from 44 popular programs (browsers, IDM, VLC, K-Lite,
+  Foxit, WinRAR, 7-Zip, antivirus, WhatsApp, AnyDesk, runtimes...) and install
+  them all in one go, silently, from their official sources through Winget;
+  programs that are already installed are skipped. The list is
+  `src/WinRTP-Apps.csv`, so adding a program is one line
+- Laptop Test: a full check of a laptop before buying, selling or handing it
+  over: screen colors (dead pixels), brightness, every keyboard key, touchpad,
+  touch screen, left/right speakers, microphone, camera, battery health and
+  cycle count, charger and charging port, USB / HDMI / SD / network ports,
+  Wi-Fi and Bluetooth, and drive health, then a report saved to the Desktop
 - Official drivers for this laptop: one click downloads and installs every
   official driver for the exact model with the maker's own tool, silently:
   Dell Command | Update, HP Image Assistant, Lenovo System Update and the
@@ -67,6 +81,9 @@ Captured from the running app on Windows 11.
 src/
 ├── WinRTP-GUI.ps1             # WPF GUI, tool catalog, translations, device specs
 ├── WinRTP-Drivers.ps1         # Driver Center engine: detect devices, install drivers
+├── WinRTP-Apps.ps1            # Apps bundle: installs the programs you pick with Winget
+├── WinRTP-Apps.csv            # The App Store list (group, name, Winget id, source)
+├── WinRTP-LaptopTest.ps1      # Laptop Test window: hardware tests and the report
 ├── WinRTP-GUI.bat             # GUI launcher (asks for Administrator)
 ├── WindowsRepairToolPro.bat   # engine: every tool is a :label, classic menu
 ├── Version.txt
@@ -119,10 +136,11 @@ Administrator rights, and Winget (for the Apps tools) are needed.
 powershell -ExecutionPolicy Bypass -File tests\Test-WinRTP.ps1
 ```
 
-The suite runs 31 static checks: file encoding and line endings, PowerShell
-syntax of the GUI, the specs scanner and the driver engine, that every GUI tool
-maps to a real label in the batch engine, that the batch engine only calls
-valid driver engine actions, and that the English and Arabic string tables match.
+The suite runs 44 static checks: file encoding and line endings, PowerShell
+syntax of the GUI, the specs scanner, the driver engine, the apps bundle and the
+Laptop Test, that every GUI tool maps to a real label in the batch engine or a
+real test page, that the batch engine only calls valid driver engine actions,
+that the apps list is valid, and that the English and Arabic string tables match.
 It never runs a repair command. GitHub Actions runs the checks and builds
 `WinRTP.exe` on pushes and pull requests to `main`.
 
@@ -136,8 +154,9 @@ source is in this repository for review.
 
 ## Project status
 
-Version 2.0 adds one-click official drivers for the exact laptop model (Dell,
-HP, Lenovo, Surface and more) to the Driver Center. See
+Version 2.1 adds the App Store (pick programs and install them in one go) and
+the Laptop Test. Version 2.0 added one-click official drivers for the exact
+laptop model. See
 [docs/USER_GUIDE_AR.md](docs/USER_GUIDE_AR.md) for the detailed Arabic guide and
 [CONTRIBUTING.md](CONTRIBUTING.md) to report bugs or propose changes.
 

@@ -33,7 +33,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 $AppRoot   = Split-Path -Parent $PSCommandPath
 $BatPath   = Join-Path $AppRoot 'WindowsRepairToolPro.bat'
 $AvatarPath = Join-Path $AppRoot 'assets\avatar.jpg'
-$Version   = '2.0'
+$Version   = '2.1'
 $CreatedBy = 'Created By Eng / Khaled Shahien'
 
 # ==================================================================
@@ -135,6 +135,15 @@ $Str = @{
         DrvOfficial   = 'Official {0} drivers'
         DrvOfficialAny= 'Official laptop drivers'
         DrvMore       = 'More driver tools'
+        AppsTitle     = 'App Store'
+        AppsSub       = 'Pick the programs you want and install them all in one go, silently, from their official sources.'
+        AppsEss       = 'Essentials'
+        AppsAll       = 'Select all'
+        AppsClear     = 'Clear'
+        AppsInstall   = 'Install selected ({0})'
+        AppsPickFirst = 'Pick at least one program first.'
+        AppsTrial     = 'Trial'
+        AppsMissing   = 'The apps list (WinRTP-Apps.csv) was not found next to the program.'
         DrvCode       = 'Problem code {0}'
         DrvSources    = 'Sources, in order: drivers already on this PC, a Drivers folder on the USB stick, the maker''s official tool (Dell Command Update, HP Image Assistant, Lenovo System Update, Surface packs), then Microsoft Windows Update.'
         DrvFolderFound= 'Drivers folder found: {0}'
@@ -218,6 +227,15 @@ $Str = @{
         DrvOfficial   = 'تعريفات {0} الرسمية'
         DrvOfficialAny= 'التعريفات الرسمية للابتوب'
         DrvMore       = 'أدوات تعريفات أخرى'
+        AppsTitle     = 'متجر البرامج'
+        AppsSub       = 'اختر البرامج التي تريدها وثبتها كلها دفعة واحدة وبصمت، من مصادرها الرسمية.'
+        AppsEss       = 'الأساسيات'
+        AppsAll       = 'تحديد الكل'
+        AppsClear     = 'إلغاء التحديد'
+        AppsInstall   = 'تثبيت المحدد ({0})'
+        AppsPickFirst = 'اختر برنامجًا واحدًا على الأقل.'
+        AppsTrial     = 'تجريبي'
+        AppsMissing   = 'لم يتم العثور على قائمة البرامج (WinRTP-Apps.csv) بجوار البرنامج.'
         DrvCode       = 'كود المشكلة {0}'
         DrvSources    = 'مصادر التعريفات بالترتيب: التعريفات الموجودة على الجهاز، ثم فولدر Drivers على الفلاشة، ثم الأداة الرسمية للشركة المصنعة (Dell Command Update و HP Image Assistant و Lenovo System Update وحزم Surface)، ثم Windows Update من مايكروسوفت.'
         DrvFolderFound= 'تم العثور على فولدر تعريفات: {0}'
@@ -239,6 +257,7 @@ $Categories = @(
     @{ Id='repair';      Glyph=0xE90F; Color='#F472B6'; en='Repair OS';             ar='إصلاح النظام';            enSub='Fix Windows Update, Store, audio, printers and services.';          arSub='إصلاح التحديثات والمتجر والصوت والطابعات والخدمات.' }
     @{ Id='security';    Glyph=0xEA18; Color='#34D399'; en='Security & Privacy';    ar='الحماية والخصوصية';       enSub='Defender scans, firewall, hosts file and telemetry.';               arSub='فحص Defender والجدار الناري وملف Hosts والتتبع.' }
     @{ Id='drivers';     Glyph=0xE950; Color='#FBBF24'; en='Drivers Manager';       ar='إدارة التعريفات';         enSub='Detect parts, install missing drivers, update, back up and restore.'; arSub='اكتشاف القطع وتثبيت التعريفات الناقصة وتحديثها ونسخها واستعادتها.' }
+    @{ Id='hwtest';      Glyph=0xE7F8; Color='#2DD4BF'; en='Laptop Test';           ar='اختبار اللابتوب';         enSub='Test the screen, keyboard, touchpad, speakers, mic, camera, battery, charger and ports.'; arSub='اختبار الشاشة والكيبورد والتاتش باد والسماعات والمايك والكاميرا والبطارية والشاحن والمداخل.' }
     @{ Id='apps';        Glyph=0xE71D; Color='#22D3EE'; en='Apps Manager';          ar='إدارة البرامج';           enSub='Install, update and remove programs silently with Winget.';         arSub='تثبيت وتحديث وحذف البرامج بصمت عبر Winget.' }
     @{ Id='maintenance'; Glyph=0xE912; Color='#94A3B8'; en='Maintenance Tools';     ar='أدوات الصيانة';           enSub='Open built-in Windows admin and diagnostic tools instantly.';       arSub='فتح أدوات ويندوز الإدارية والتشخيصية مباشرة.' }
     @{ Id='users';       Glyph=0xE716; Color='#FB923C'; en='User Accounts';         ar='حسابات المستخدمين';       enSub='Create and manage local Windows accounts.';                         arSub='إنشاء وإدارة حسابات ويندوز المحلية.' }
@@ -341,11 +360,32 @@ Add-Tool drivers backup_drivers              0 'Backup All Drivers'             
 Add-Tool drivers restore_drivers             1 'Restore Drivers from Backup'    'استعادة التعريفات'            'Installs drivers from a previous backup.'                    'يثبت التعريفات من نسخة احتياطية سابقة.'
 Add-Tool drivers drivers_uninstaller_wizard  2 'Uninstall a Driver'             'إزالة تعريف معين'             'Removes a specific third-party driver.'                      'يزيل تعريفًا محددًا من الجهاز.'
 
+# --- Laptop Test (opens the WinRTP-LaptopTest.ps1 window) ---
+$hwTests = @(
+    @('info',       'Full Laptop Test',        'اختبار اللابتوب بالكامل',   'Runs every test one after another and saves a report.',               'يشغل كل الاختبارات واحدًا تلو الآخر ويحفظ تقريرًا بالنتيجة.'),
+    @('display',    'Screen Test',             'اختبار الشاشة',              'Full-screen colors to find dead pixels, lines and light bleed.',      'ألوان بملء الشاشة لاكتشاف البكسلات الميتة والخطوط وتسريب الإضاءة.'),
+    @('brightness', 'Brightness Test',         'اختبار السطوع',              'Moves the screen brightness from low to high.',                       'يغير سطوع الشاشة من الأقل للأعلى.'),
+    @('keyboard',   'Keyboard Test',           'اختبار الكيبورد',            'Press every key: each working key turns green.',                      'اضغط كل زر: كل زر سليم يتلون بالأخضر.'),
+    @('touchpad',   'Touchpad Test',           'اختبار التاتش باد',          'Move, click, right-click, double-click and scroll.',                  'تحريك وكليك يمين وشمال ودبل كليك و Scroll.'),
+    @('touch',      'Touch Screen Test',       'اختبار شاشة اللمس',          'Touch every square of the screen; also counts fingers at once.',      'المس كل مربعات الشاشة، ويعد الأصابع في نفس الوقت.'),
+    @('speakers',   'Speakers Test',           'اختبار السماعات',            'Left, right, both, a sweep and bass tones.',                          'نغمات على السماعة اليسرى واليمنى والاثنتين ونغمة متدرجة وصوت غليظ.'),
+    @('mic',        'Microphone Test',         'اختبار المايك',              'Finds the mic and opens the live level meter and voice recorder.',    'يكتشف المايك ويفتح مؤشر الصوت المباشر ومسجل الصوت.'),
+    @('camera',     'Camera Test',             'اختبار الكاميرا',            'Finds the camera and opens it.',                                      'يكتشف الكاميرا ويفتحها.'),
+    @('battery',    'Battery Health',          'صحة البطارية',               'Health, wear, cycle count and live power draw.',                      'الصحة ونسبة الاستهلاك وعدد دورات الشحن والاستهلاك المباشر.'),
+    @('charger',    'Charger Test',            'اختبار الشاحن',              'Unplug and plug the charger to test it and the charging port.',       'افصل الشاحن ووصله لاختباره واختبار مدخل الشحن.'),
+    @('ports',      'Ports Test',              'اختبار المداخل والمخارج',    'USB, USB-C, HDMI, SD card and network: shows every device you plug.', 'USB و USB-C و HDMI وكارت SD والشبكة: يعرض كل جهاز توصله.'),
+    @('wireless',   'Wi-Fi & Bluetooth Test',  'اختبار الواي فاي والبلوتوث', 'Checks the wireless card, the networks around and Bluetooth.',       'يفحص كارت الواي فاي والشبكات المتاحة والبلوتوث.'),
+    @('storage',    'Storage Health',          'صحة الهارد / SSD',           'Health, type, size and temperature of every drive.',                  'صحة ونوع وحجم وحرارة كل هارد.')
+)
+foreach ($h in $hwTests) {
+    Add-Tool hwtest ('test:' + $h[0]) 0 $h[1] $h[2] $h[3] $h[4] -Kind test -Cmd $h[0]
+}
+
 # --- Apps ---
 Add-Tool apps apps_updater_wizard     0 'Update Installed Programs'  'تحديث البرامج المثبتة'          'Shows available updates and installs the ones you pick.'  'يعرض التحديثات المتاحة ويثبت ما تختاره.'           -Sec manage
 Add-Tool apps search_install_app      0 'Search & Install Any App'   'ابحث وثبّت أي برنامج'           'Type an app name, pick it and install it silently.'       'اكتب اسم البرنامج واختره وثبته بصمت.'              -Sec manage
 Add-Tool apps install_core_runtimes   0 'Install Core Runtimes'      'تثبيت المكتبات الأساسية'        'C++ Redistributables, DirectX, .NET, WebView2 and more.'  'مكتبات C++ و DirectX و .NET و WebView2 وغيرها.'    -Sec manage
-Add-Tool apps install_all_apps        0 'Install Basic Apps Bundle'  'تثبيت حزمة البرامج الأساسية'    'Chrome, IDM, WinRAR, 7-Zip and VLC in one go.'            'Chrome و IDM و WinRAR و 7-Zip و VLC دفعة واحدة.'   -Sec manage
+Add-Tool apps install_all_apps        0 'Apps Bundle (pick from a list)' 'حزمة البرامج (اختر من قائمة)' 'Pick from 44 popular programs and install them in one go.' 'اختر من 44 برنامجًا شهيرًا وثبتها دفعة واحدة.'  -Sec manage
 Add-Tool apps backup_apps_list        0 'Backup Apps List'           'نسخ قائمة البرامج احتياطيًا'    'Exports your installed apps list with Winget.'            'يصدّر قائمة البرامج المثبتة عبر Winget.'           -Sec manage
 Add-Tool apps restore_apps_list       1 'Restore Apps from Backup'   'استعادة البرامج من النسخة'      'Reinstalls apps from a Winget export file.'               'يعيد تثبيت البرامج من ملف Winget المصدّر.'         -Sec manage
 Add-Tool apps apps_uninstaller_wizard 2 'Uninstall Programs'         'إزالة البرامج'                  'Silently removes the programs you select.'                'يحذف البرامج التي تختارها بصمت.'                   -Sec manage
@@ -729,7 +769,7 @@ function CatSub($c)  { if ($script:Lang -eq 'ar') { $c.arSub } else { $c.enSub }
         </Grid.RowDefinitions>
 
         <Grid Grid.Row="0">
-          <TextBlock x:Name="TitleBarText" Text="Windows Repair Tool Pro v2.0  ·  Created By Eng / Khaled Shahien" Foreground="#5F6887" FontSize="11.5"
+          <TextBlock x:Name="TitleBarText" Text="Windows Repair Tool Pro v2.1  ·  Created By Eng / Khaled Shahien" Foreground="#5F6887" FontSize="11.5"
                      VerticalAlignment="Center" Margin="32,0,0,0"/>
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" FlowDirection="LeftToRight">
             <Button x:Name="BtnMin" Style="{StaticResource WinBtn}" Content="&#xE921;"/>
@@ -964,6 +1004,14 @@ function Start-Tool($tool) {
     try {
         if ($tool.Kind -eq 'open') {
             Start-Process -FilePath $env:ComSpec -ArgumentList ('/c start "" ' + $tool.Cmd) -WindowStyle Hidden
+            Set-Status ((T 'Opened') -f (Name $tool)) 'info'
+            return
+        }
+        if ($tool.Kind -eq 'test') {
+            $tp = Join-Path $AppRoot 'WinRTP-LaptopTest.ps1'
+            if (-not (Test-Path -LiteralPath $tp)) { Set-Status (T 'Missing') 'error'; return }
+            $al = @('-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $tp + '"'), '-Lang', $script:Lang, '-Page', $tool.Cmd)
+            Start-Process -FilePath 'powershell.exe' -ArgumentList $al -WindowStyle Hidden
             Set-Status ((T 'Opened') -f (Name $tool)) 'info'
             return
         }
@@ -2004,6 +2052,166 @@ function New-DrvButton([int]$glyph, [string]$text, [string]$label, [bool]$primar
     return $b
 }
 
+# ------------------------------------------------------------------
+# App Store panel (Apps Manager): pick programs, install them in one go
+# ------------------------------------------------------------------
+$AppsCsv = Join-Path $AppRoot 'WinRTP-Apps.csv'
+$script:AppList = @()
+if (Test-Path -LiteralPath $AppsCsv) { try { $script:AppList = @(Import-Csv -LiteralPath $AppsCsv) } catch { } }
+$script:AppSel = @{}
+foreach ($a in $script:AppList) { if ($a.Pick -eq '1') { $script:AppSel[$a.Id] = $true } }
+$AppGroupAr = @{
+    Browsers = 'المتصفحات'; Downloads = 'التحميل'; Media = 'الصوت والفيديو'; Documents = 'المستندات و PDF'
+    Compression = 'الضغط'; Security = 'الحماية'; Communication = 'التواصل'; Remote = 'التحكم عن بعد'
+    Tools = 'أدوات الفحص'; Runtimes = 'المكتبات الأساسية'; Gaming = 'الألعاب'
+}
+$script:AppChips = @{}
+$script:AppInstallText = $null
+
+function Set-AppChip($chip, [bool]$on) {
+    $sp = $chip.Child
+    if ($on) {
+        $chip.Background = Brush (Alpha '#22D3EE' '22'); $chip.BorderBrush = Brush '#22D3EE'
+        $sp.Children[0].Text = [string][char]0xE73A; $sp.Children[0].Foreground = Brush '#22D3EE'
+    } else {
+        $chip.Background = Brush '#1C2338'; $chip.BorderBrush = Brush '#2A3152'
+        $sp.Children[0].Text = [string][char]0xE739; $sp.Children[0].Foreground = Brush '#6F7896'
+    }
+}
+function Update-AppCount {
+    if ($script:AppInstallText) { $script:AppInstallText.Text = (T 'AppsInstall') -f $script:AppSel.Count }
+}
+function Set-AppSelection([string]$mode) {
+    $script:AppSel = @{}
+    foreach ($a in $script:AppList) {
+        if ($mode -eq 'all' -or ($mode -eq 'ess' -and $a.Pick -eq '1')) { $script:AppSel[$a.Id] = $true }
+    }
+    foreach ($k in $script:AppChips.Keys) { Set-AppChip $script:AppChips[$k] ($script:AppSel.ContainsKey($k)) }
+    Update-AppCount
+}
+function New-AppChip($a) {
+    $chip = New-Object Windows.Controls.Border
+    $chip.CornerRadius = New-Object Windows.CornerRadius(10)
+    $chip.BorderThickness = Thk 1
+    $chip.Padding = Thk 12 8 14 8
+    $chip.Margin = Thk 0 0 8 8
+    $chip.Cursor = 'Hand'
+    $chip.Tag = $a.Id
+    $sp = New-Object Windows.Controls.StackPanel
+    $sp.Orientation = 'Horizontal'
+    $g = New-Glyph 0xE739 14 '#6F7896'
+    $g.Margin = Thk 0 0 9 0
+    [void]$sp.Children.Add($g)
+    $t = New-Text -Text $a.Name -Size 13 -Color '#DDE2F2'
+    $t.VerticalAlignment = 'Center'
+    [void]$sp.Children.Add($t)
+    if ($a.Note -eq 'Trial') {
+        $n = New-Text -Text ('  ' + (T 'AppsTrial')) -Size 11.5 -Color '#FBBF24'
+        $n.VerticalAlignment = 'Center'
+        [void]$sp.Children.Add($n)
+    }
+    $chip.Child = $sp
+    $chip.ToolTip = $a.Id
+    Set-AppChip $chip ($script:AppSel.ContainsKey($a.Id))
+    $chip.Add_MouseLeftButtonUp({
+        $id = [string]$this.Tag
+        if ($script:AppSel.ContainsKey($id)) { $script:AppSel.Remove($id) } else { $script:AppSel[$id] = $true }
+        Set-AppChip $this ($script:AppSel.ContainsKey($id))
+        Update-AppCount
+    })
+    $script:AppChips[$a.Id] = $chip
+    return $chip
+}
+function Start-AppBundle {
+    if ($script:AppSel.Count -eq 0) { Set-Status (T 'AppsPickFirst') 'error'; return }
+    $dir = Join-Path $env:TEMP 'WinRTP'
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $file = Join-Path $dir 'apps-selection.txt'
+    $ids = @($script:AppList | Where-Object { $script:AppSel.ContainsKey($_.Id) } | ForEach-Object { $_.Id })
+    [IO.File]::WriteAllLines($file, [string[]]$ids)
+    $tool = [pscustomobject]@{ Cat = 'apps'; Label = 'apps_bundle'; Level = 0; En = 'Apps Bundle'; Ar = 'حزمة البرامج'; EnD = ''; ArD = ''; Arg = ('"' + $file + '"'); Kind = 'bat'; Cmd = ''; Sec = '' }
+    Start-Tool $tool
+}
+function New-AppsPanel {
+    $cyan = '#22D3EE'
+    $script:AppChips = @{}
+    $card = New-Object Windows.Controls.Border
+    $card.CornerRadius = New-Object Windows.CornerRadius(16)
+    $card.Background = Brush '#141A2C'
+    $card.BorderBrush = Brush (Alpha $cyan '55')
+    $card.BorderThickness = Thk 1
+    $card.Padding = Thk 22 18 22 16
+    $card.Margin = Thk 8 0 8 10
+    $sp = New-Object Windows.Controls.StackPanel
+
+    $hd = New-Object Windows.Controls.DockPanel
+    $chip = New-Chip 0xE719 $cyan 46
+    $chip.Margin = Thk 0 0 14 0
+    [Windows.Controls.DockPanel]::SetDock($chip, 'Left')
+    [void]$hd.Children.Add($chip)
+    $ht = New-Object Windows.Controls.StackPanel
+    $ht.VerticalAlignment = 'Center'
+    [void]$ht.Children.Add((New-Text -Text (T 'AppsTitle') -Size 18 -Color '#F2F4FB' -Weight Bold))
+    [void]$ht.Children.Add((New-Text -Text (T 'AppsSub') -Size 12.5 -Color '#AEB6D3' -Wrap))
+    [void]$hd.Children.Add($ht)
+    [void]$sp.Children.Add($hd)
+
+    if ($script:AppList.Count -eq 0) {
+        $m = New-Text -Text (T 'AppsMissing') -Size 13 -Color '#FBBF24' -Wrap
+        $m.Margin = Thk 0 12 0 0
+        [void]$sp.Children.Add($m)
+        $card.Child = $sp
+        return $card
+    }
+
+    $pre = New-Object Windows.Controls.WrapPanel
+    $pre.Margin = Thk 0 14 0 4
+    [void]$pre.Children.Add((New-PillButton 0xE734 (T 'AppsEss') { Set-AppSelection 'ess' }))
+    [void]$pre.Children.Add((New-PillButton 0xE8B3 (T 'AppsAll') { Set-AppSelection 'all' }))
+    [void]$pre.Children.Add((New-PillButton 0xE894 (T 'AppsClear') { Set-AppSelection 'none' }))
+    foreach ($x in $pre.Children) { $x.Margin = Thk 0 0 8 0 }
+    [void]$sp.Children.Add($pre)
+
+    $group = ''
+    $wrap = $null
+    foreach ($a in $script:AppList) {
+        if ($a.Group -ne $group) {
+            $group = $a.Group
+            $gn = $group
+            if ($script:Lang -eq 'ar' -and $AppGroupAr.ContainsKey($group)) { $gn = $AppGroupAr[$group] }
+            $gt = New-Text -Text $gn -Size 12.5 -Color '#8790B0' -Weight SemiBold
+            $gt.Margin = Thk 0 12 0 6
+            [void]$sp.Children.Add($gt)
+            $wrap = New-Object Windows.Controls.WrapPanel
+            [void]$sp.Children.Add($wrap)
+        }
+        [void]$wrap.Children.Add((New-AppChip $a))
+    }
+
+    $go = New-Object Windows.Controls.Button
+    $go.Style = $window.FindResource('Pill')
+    $go.Height = 40
+    $go.Margin = Thk 0 14 0 0
+    $go.HorizontalAlignment = 'Left'
+    $go.Background = $window.FindResource('AccentGrad')
+    $go.Padding = Thk 10 0 10 0
+    $gsp = New-Object Windows.Controls.StackPanel
+    $gsp.Orientation = 'Horizontal'
+    $gg = New-Glyph 0xE896 13 '#FFFFFF'
+    $gg.Margin = Thk 0 0 8 0
+    [void]$gsp.Children.Add($gg)
+    $script:AppInstallText = New-Text -Text '' -Size 13.5 -Color '#FFFFFF' -Weight SemiBold
+    $script:AppInstallText.VerticalAlignment = 'Center'
+    [void]$gsp.Children.Add($script:AppInstallText)
+    $go.Content = $gsp
+    $go.Add_Click({ Start-AppBundle })
+    [void]$sp.Children.Add($go)
+    Update-AppCount
+
+    $card.Child = $sp
+    return $card
+}
+
 function New-DriverPanel {
     $d = $script:Drv
     $amber = '#FBBF24'
@@ -2300,6 +2508,7 @@ function Show-Category([string]$id, [switch]$KeepScroll) {
         if ($null -eq $script:Drv -and -not $script:DrvBusy) { Start-DriverScan }
         [void]$root.Children.Add((New-DriverPanel))
     }
+    if ($id -eq 'apps') { [void]$root.Children.Add((New-AppsPanel)) }
     $currentSec = $null
     $wrap = $null
     foreach ($t in $items) {
