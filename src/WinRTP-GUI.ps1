@@ -33,7 +33,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 $AppRoot   = Split-Path -Parent $PSCommandPath
 $BatPath   = Join-Path $AppRoot 'WindowsRepairToolPro.bat'
 $AvatarPath = Join-Path $AppRoot 'assets\avatar.jpg'
-$Version   = '2.1'
+$Version   = '2.2'
 $CreatedBy = 'Created By Eng / Khaled Shahien'
 
 # ==================================================================
@@ -258,6 +258,7 @@ $Categories = @(
     @{ Id='security';    Glyph=0xEA18; Color='#34D399'; en='Security & Privacy';    ar='الحماية والخصوصية';       enSub='Defender scans, firewall, hosts file and telemetry.';               arSub='فحص Defender والجدار الناري وملف Hosts والتتبع.' }
     @{ Id='drivers';     Glyph=0xE950; Color='#FBBF24'; en='Drivers Manager';       ar='إدارة التعريفات';         enSub='Detect parts, install missing drivers, update, back up and restore.'; arSub='اكتشاف القطع وتثبيت التعريفات الناقصة وتحديثها ونسخها واستعادتها.' }
     @{ Id='hwtest';      Glyph=0xE7F8; Color='#2DD4BF'; en='Laptop Test';           ar='اختبار اللابتوب';         enSub='Test the screen, keyboard, touchpad, speakers, mic, camera, battery, charger and ports.'; arSub='اختبار الشاشة والكيبورد والتاتش باد والسماعات والمايك والكاميرا والبطارية والشاحن والمداخل.' }
+    @{ Id='techtools';   Glyph=0xE9D9; Color='#A3E635'; en='Technician Tools';      ar='أدوات الفني';             enSub='Health report, startup programs, internet speed, big files, browser cache and license status.'; arSub='تقرير صحة الجهاز وبدء التشغيل وسرعة الإنترنت والملفات الكبيرة والترخيص.' }
     @{ Id='apps';        Glyph=0xE71D; Color='#22D3EE'; en='Apps Manager';          ar='إدارة البرامج';           enSub='Install, update and remove programs silently with Winget.';         arSub='تثبيت وتحديث وحذف البرامج بصمت عبر Winget.' }
     @{ Id='maintenance'; Glyph=0xE912; Color='#94A3B8'; en='Maintenance Tools';     ar='أدوات الصيانة';           enSub='Open built-in Windows admin and diagnostic tools instantly.';       arSub='فتح أدوات ويندوز الإدارية والتشخيصية مباشرة.' }
     @{ Id='users';       Glyph=0xE716; Color='#FB923C'; en='User Accounts';         ar='حسابات المستخدمين';       enSub='Create and manage local Windows accounts.';                         arSub='إنشاء وإدارة حسابات ويندوز المحلية.' }
@@ -380,6 +381,16 @@ $hwTests = @(
 foreach ($h in $hwTests) {
     Add-Tool hwtest ('test:' + $h[0]) 0 $h[1] $h[2] $h[3] $h[4] -Kind test -Cmd $h[0]
 }
+
+# --- Technician Tools (WinRTP-Tools.ps1) ---
+Add-Tool techtools health_report   0 'PC Health Report'                'تقرير صحة الجهاز'                  'One page with a score: license, drives, battery, antivirus, drivers, crashes, updates. Saved to the Desktop.' 'صفحة واحدة بتقييم: الترخيص والهارد والبطارية والحماية والتعريفات والأعطال والتحديثات، وتُحفظ على سطح المكتب.'
+Add-Tool techtools startup_manager 0 'Startup Manager'                 'إدارة برامج بدء التشغيل'           'Lists programs that start with Windows and turns them on or off.' 'يعرض البرامج التي تعمل مع بدء ويندوز ويوقفها أو يشغلها.'
+Add-Tool techtools speed_test      0 'Internet Speed & Connection Test' 'اختبار سرعة واتصال الإنترنت'       'Ping, packet loss, jitter, DNS time and download speed.' 'زمن الاستجابة وفقد البيانات وسرعة DNS وسرعة التحميل.'
+Add-Tool techtools network_info    0 'Network Information'             'معلومات الشبكة'                    'IP, router, DNS, MAC address, Wi-Fi details and public IP.' 'عنوان IP والراوتر و DNS وعنوان MAC وتفاصيل الواي فاي و IP الخارجي.'
+Add-Tool techtools big_files       0 'Biggest Files & Folders'         'أكبر الملفات والمجلدات'            'Finds what is filling a drive. Nothing is deleted.' 'يعرض ما يملأ القرص دون حذف أي شيء.'
+Add-Tool techtools browser_cache   1 'Clear Browser Cache'             'مسح كاش المتصفحات'                 'Chrome, Edge, Brave, Opera and Firefox. Passwords, history and cookies are kept.' 'كروم وإيدج وبريف وأوبرا وفايرفوكس، مع الاحتفاظ بكلمات المرور والسجل.'
+Add-Tool techtools pause_updates   1 'Pause / Resume Windows Update'   'إيقاف / استئناف تحديثات ويندوز مؤقتًا' 'Pauses updates for 1 to 5 weeks, the same as Settings. Resumes by itself.' 'يوقف التحديثات من أسبوع إلى 5 أسابيع مثل الإعدادات، وتعود تلقائيًا.'
+Add-Tool techtools license_status  0 'Windows & Office License Status' 'حالة ترخيص ويندوز وأوفيس'          'Shows if Windows and Office are activated, the license type and days left.' 'يعرض هل ويندوز وأوفيس مفعّلان ونوع الترخيص والمدة المتبقية.'
 
 # --- Apps ---
 Add-Tool apps apps_updater_wizard     0 'Update Installed Programs'  'تحديث البرامج المثبتة'          'Shows available updates and installs the ones you pick.'  'يعرض التحديثات المتاحة ويثبت ما تختاره.'           -Sec manage
@@ -769,7 +780,7 @@ function CatSub($c)  { if ($script:Lang -eq 'ar') { $c.arSub } else { $c.enSub }
         </Grid.RowDefinitions>
 
         <Grid Grid.Row="0">
-          <TextBlock x:Name="TitleBarText" Text="Windows Repair Tool Pro v2.1  ·  Created By Eng / Khaled Shahien" Foreground="#5F6887" FontSize="11.5"
+          <TextBlock x:Name="TitleBarText" Text="Windows Repair Tool Pro v2.2  ·  Created By Eng / Khaled Shahien" Foreground="#5F6887" FontSize="11.5"
                      VerticalAlignment="Center" Margin="32,0,0,0"/>
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" FlowDirection="LeftToRight">
             <Button x:Name="BtnMin" Style="{StaticResource WinBtn}" Content="&#xE921;"/>

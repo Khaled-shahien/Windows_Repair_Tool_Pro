@@ -68,7 +68,7 @@ if /i "%~1"=="--run" (
 if defined WRTP_GUI exit
 cls
 echo %CYAN%====================================================%RESET%
-echo %GREEN%            Windows Repair Tool Pro v2.1%RESET%
+echo %GREEN%            Windows Repair Tool Pro v2.2%RESET%
 echo %YELLOW%        Created By Eng / Khaled Shahien%RESET%
 echo %CYAN%====================================================%RESET%
 echo.
@@ -85,7 +85,8 @@ echo %WHITE%[8]%RESET% Windows Maintenance Tools
 echo %WHITE%[9]%RESET% User Accounts Manager
 echo %WHITE%[10]%RESET% Windows Tweaks (Performance ^& UI)
 echo %WHITE%[11]%RESET% Windows ^& Office Licensing
-echo %WHITE%[12]%RESET% Laptop Test (screen, keyboard, battery, ports...) %YELLOW%[NEW]%RESET%
+echo %WHITE%[12]%RESET% Laptop Test (screen, keyboard, battery, ports...)
+echo %WHITE%[13]%RESET% Technician Tools (health report, startup, speed test...) %YELLOW%[NEW]%RESET%
 echo.
 echo %WHITE%[A]%RESET% About ^& Contact
 echo %RED%[E]%RESET% Exit
@@ -106,6 +107,7 @@ if "%choice%"=="9" goto menu_users
 if "%choice%"=="10" goto menu_tweaks
 if "%choice%"=="11" goto menu_windows_office
 if "%choice%"=="12" goto laptop_test
+if "%choice%"=="13" goto menu_techtools
 
 if /i "%choice%"=="a" goto about
 if /i "%choice%"=="g" goto open_gui
@@ -2633,6 +2635,102 @@ if "%~1"=="install" (
 )
 goto :eof
 
+:open_gui
+if not exist "%~dp0WinRTP-GUI.ps1" (
+    echo %RED%[X] WinRTP-GUI.ps1 was not found next to this file.%RESET%
+    call :safe_pause
+    goto menu
+)
+echo %GREEN%Opening the graphical interface...%RESET%
+start "" powershell -NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File "%~dp0WinRTP-GUI.ps1"
+exit
+
+:menu_techtools
+if defined WRTP_GUI exit
+cls
+echo %CYAN%====================================================%RESET%
+echo %GREEN%                 Technician Tools%RESET%
+echo %CYAN%====================================================%RESET%
+echo.
+echo %WHITE%[1]%RESET% PC Health Report (one page, saved to the Desktop)
+echo %WHITE%[2]%RESET% Startup Manager (turn startup programs on or off)
+echo %WHITE%[3]%RESET% Internet Speed ^& Connection Test
+echo %WHITE%[4]%RESET% Network Information (IP, router, DNS, public IP)
+echo %WHITE%[5]%RESET% Biggest Files ^& Folders
+echo %WHITE%[6]%RESET% Clear Browser Cache (keeps passwords and history)
+echo %WHITE%[7]%RESET% Pause / Resume Windows Update
+echo %WHITE%[8]%RESET% Windows ^& Office License Status
+echo.
+echo %RED%[0]%RESET% Back to Main Menu
+echo.
+echo %CYAN%----------------------------------------------------%RESET%
+set "tech_choice="
+set /p tech_choice=%YELLOW%Enter your choice: %RESET%
+if "%tech_choice%"=="1" goto health_report
+if "%tech_choice%"=="2" goto startup_manager
+if "%tech_choice%"=="3" goto speed_test
+if "%tech_choice%"=="4" goto network_info
+if "%tech_choice%"=="5" goto big_files
+if "%tech_choice%"=="6" goto browser_cache
+if "%tech_choice%"=="7" goto pause_updates
+if "%tech_choice%"=="8" goto license_status
+if "%tech_choice%"=="0" goto menu
+goto menu_techtools
+
+:health_report
+cls
+call :run_tools_engine health-report
+call :safe_pause
+goto menu_techtools
+
+:startup_manager
+cls
+call :run_tools_engine startup
+goto menu_techtools
+
+:speed_test
+cls
+call :run_tools_engine speedtest
+call :safe_pause
+goto menu_techtools
+
+:network_info
+cls
+call :run_tools_engine netinfo
+call :safe_pause
+goto menu_techtools
+
+:big_files
+cls
+call :run_tools_engine bigfiles
+goto menu_techtools
+
+:browser_cache
+cls
+call :run_tools_engine browser-cache
+call :safe_pause
+goto menu_techtools
+
+:pause_updates
+cls
+call :run_tools_engine pause-updates
+call :safe_pause
+goto menu_techtools
+
+:license_status
+cls
+call :run_tools_engine activation
+call :safe_pause
+goto menu_techtools
+
+:run_tools_engine
+if not exist "%~dp0WinRTP-Tools.ps1" (
+    echo %RED%[X] WinRTP-Tools.ps1 was not found next to this file.%RESET%
+    goto :eof
+)
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0WinRTP-Tools.ps1" -Action %~1
+goto :eof
+
 :laptop_test
 if not exist "%~dp0WinRTP-LaptopTest.ps1" (
     echo %RED%[X] WinRTP-LaptopTest.ps1 was not found next to this file.%RESET%
@@ -4810,7 +4908,7 @@ echo %GREEN%                 About ^& Contact%RESET%
 echo %CYAN%====================================================%RESET%
 echo.
 echo %YELLOW%        Created By Eng / Khaled Shahien%RESET%
-echo %WHITE%Version:%RESET% 2.1 GUI Edition
+echo %WHITE%Version:%RESET% 2.2 GUI Edition
 echo.
 set "about_any="
 if defined C_WHATSAPP  set "about_any=1" & echo %GREEN%[1]%RESET% WhatsApp  : %C_WHATSAPP%
