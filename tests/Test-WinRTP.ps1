@@ -104,6 +104,23 @@ $unusedTools = @($toolActs | Where-Object { $usedTools -notcontains $_ })
 Check 'Every batch call uses a valid technician tools action' ($usedTools.Count -gt 0 -and $badTools.Count -eq 0) ($badTools -join ', ')
 Check 'Every technician tools action is reachable from the batch engine' ($unusedTools.Count -eq 0) ($unusedTools -join ', ')
 
+Write-Host 'Driver pack signature'
+# Loads only the function under test; nothing is installed.
+$drvAst = [Management.Automation.Language.Parser]::ParseFile((Join-Path $src 'WinRTP-Drivers.ps1'), [ref]$null, [ref]$null)
+$trustFn = $drvAst.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-PackTrust' }, $true)
+. ([scriptblock]::Create($trustFn.Extent.Text))
+$signed = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+Check 'A file signed by Microsoft is trusted' ((Get-PackTrust $signed) -eq 'Microsoft') (Get-PackTrust $signed)
+$fake = Join-Path ([IO.Path]::GetTempPath()) ('SurfaceTest_' + [guid]::NewGuid().ToString('N') + '.msi')
+try {
+    [IO.File]::WriteAllText($fake, 'not an installer')
+    Check 'An unsigned file with a pack name is not trusted' ((Get-PackTrust $fake) -ne 'Microsoft') (Get-PackTrust $fake)
+} finally { Remove-Item -LiteralPath $fake -Force -ErrorAction SilentlyContinue }
+Check 'A missing file is not trusted' ((Get-PackTrust $fake) -eq 'Unknown')
+$installFn = $drvAst.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Install-SurfaceMsi' }, $true)
+$code = $installFn.Extent.Text
+Check 'The signature is checked before msiexec runs' ($code.IndexOf('Confirm-SurfaceMsi') -ge 0 -and $code.IndexOf('Confirm-SurfaceMsi') -lt $code.IndexOf('msiexec'))
+
 Write-Host 'Batch engine labels'
 $labelSet = @{}
 $dupLabels = @()

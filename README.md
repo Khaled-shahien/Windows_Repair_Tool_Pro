@@ -67,7 +67,8 @@ Captured from the running app on Windows 11.
 - Microsoft Surface driver & firmware packs: detects the exact Surface model
   (Laptop, Laptop Go, Laptop Studio, Pro, Book, Go, Studio; Intel, AMD and
   Snapdragon variants) and installs the official `.msi` that matches the
-  Windows build, or downloads it to the USB stick for another device
+  Windows build, or downloads it to the USB stick for another device. The
+  Microsoft signature is checked before anything is installed
 - Detailed device specifications: system and motherboard, CPU, every RAM
   module, drives with health and temperature, GPUs, displays, sound card,
   network and Wi-Fi adapters, battery, Windows, security, and other devices,
@@ -149,12 +150,12 @@ Administrator rights, and Winget (for the Apps tools) are needed.
 powershell -ExecutionPolicy Bypass -File tests\Test-WinRTP.ps1
 ```
 
-The suite runs 51 static checks: file encoding and line endings, PowerShell
+The suite runs 55 checks: file encoding and line endings, PowerShell
 syntax of the GUI, the specs scanner, the driver engine, the apps bundle and the
 Laptop Test and the technician tools, that every GUI tool maps to a real label
 in the batch engine or a real test page, that every goto and call in the batch
 engine has a target, that the batch engine only calls valid driver engine actions,
-that the apps list is valid, and that the English and Arabic string tables match.
+that only driver packs signed by Microsoft are trusted, that the apps list is valid, and that the English and Arabic string tables match.
 It never runs a repair command. GitHub Actions runs the checks and builds
 `WinRTP.exe` on pushes and pull requests to `main`.
 

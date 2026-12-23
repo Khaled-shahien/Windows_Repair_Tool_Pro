@@ -613,7 +613,34 @@ function Save-File([string]$url, [string]$target) {
     }
 }
 
+# 'Microsoft' = intact and signed by Microsoft, 'Damaged' = changed or incomplete, 'Unknown' = anything else
+function Get-PackTrust([string]$path) {
+    try { $sig = Get-AuthenticodeSignature -LiteralPath $path -ErrorAction Stop } catch { return 'Unknown' }
+    if ($sig.Status -eq 'HashMismatch') { return 'Damaged' }
+    if ($sig.Status -eq 'Valid' -and $sig.SignerCertificate.Subject -match '(^|,\s*)O=Microsoft Corporation(,|$)') { return 'Microsoft' }
+    return 'Unknown'
+}
+
+# The pack may come from Downloads or a USB stick and is installed as Administrator,
+# so a matching file name alone is not enough.
+function Confirm-SurfaceMsi([string]$msi) {
+    switch (Get-PackTrust $msi) {
+        'Microsoft' { Write-Line '[OK] Signed by Microsoft.' 'Green'; return $true }
+        'Damaged' {
+            Write-Line '[X] This file was changed or did not download completely, so it was not installed.' 'Red'
+            Write-Line ('    Delete it and run this tool again: ' + $msi) 'Yellow'
+            return $false
+        }
+        default {
+            Write-Line '[!] This file is not signed by Microsoft. Only continue if you downloaded it from microsoft.com yourself:' 'Yellow'
+            Write-Line ('    ' + $msi) 'Yellow'
+            return (Test-Yes (Read-Choice 'Install it anyway? [y/N]:') $false)
+        }
+    }
+}
+
 function Install-SurfaceMsi([string]$msi) {
+    if (-not (Confirm-SurfaceMsi $msi)) { return $false }
     Write-Step ('Installing ' + (Split-Path -Leaf $msi) + ' ...')
     Write-Line '   Keep the charger connected. The screen may flicker while drivers and firmware install.' 'Yellow'
     $log = Join-Path $env:TEMP ('WinRTP-Surface-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')

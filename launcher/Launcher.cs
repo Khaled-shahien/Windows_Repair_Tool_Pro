@@ -57,7 +57,11 @@ static class WinRtpLauncher
                 string target = Path.Combine(root, f[1]);
                 if (File.Exists(target) && SameBytes(File.ReadAllBytes(target), data)) continue;
                 try { File.WriteAllBytes(target, data); }
-                catch (IOException) { /* file in use by a running copy: keep the existing one */ }
+                catch (IOException)
+                {
+                    // Never start a file as Administrator that is not the one in this exe.
+                    throw new IOException("\"" + f[1] + "\" is in use by another copy.\n\nClose every WinRTP window and start it again.");
+                }
             }
 
             // Folder the exe was started from (e.g. the USB stick): the Driver Center
