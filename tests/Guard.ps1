@@ -19,11 +19,6 @@ function Get-GuardedCommand {
     }
     $names | Where-Object { $_ -match '^([A-Z][a-z]+)-[A-Z]' -and $verbs -contains $Matches[1] -and $_ -notmatch '-Wrtp' -and $harmless -notcontains $_ -and $files -notcontains $_ } | Sort-Object -Unique
 }
-function Test-ScratchPath([string]$path) {
-    $full = $path
-    if ($path -like 'TestDrive:*') { return $true }
-    return ($full.StartsWith([IO.Path]::GetFullPath([string]$TestDrive), [StringComparison]::OrdinalIgnoreCase))
-}
 # The registry is a scratch key, and the files are in the temporary folder of the test
 function Use-Scratch {
     $script:Scratch = 'Software\WinRTP-Tests-' + [guid]::NewGuid().ToString('N')

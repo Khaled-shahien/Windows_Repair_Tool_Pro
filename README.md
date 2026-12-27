@@ -129,7 +129,8 @@ tests/
 ├── System.Tests.ps1           # every system tool with replaced Windows commands
 ├── Engines.Tests.ps1          # drivers, apps and technician tools
 ├── Window.Tests.ps1           # the real window, off the screen, in both languages
-└── Guard.ps1                  # makes sure that a test can never change the PC
+├── Machine.Tests.ps1          # real changes and the exe, only on a throw-away GitHub machine
+└── Guard.ps1                  # makes sure that the other tests can never change the PC
 docs/
 ├── USER_GUIDE_AR.md           # full Arabic guide to every tool
 └── screenshots/
@@ -183,11 +184,16 @@ Install-Module PSScriptAnalyzer -RequiredVersion 1.25.0 -Scope CurrentUser -Forc
 powershell -ExecutionPolicy Bypass -File tests\Invoke-AllTests.ps1
 ```
 
-This runs 59 static checks, PSScriptAnalyzer and 273 Pester tests, and needs no
+This runs 61 static checks, PSScriptAnalyzer and 273 Pester tests, and needs no
 Administrator rights. The tests never repair, clean or change the PC: the registry is a
 scratch key, files are in a temporary folder, and every command that changes Windows is
-replaced by one that fails. GitHub Actions runs the same checks and builds
-`WinRTP.exe` on pushes and pull requests to `main`.
+replaced by one that fails.
+
+GitHub Actions runs the same checks on pushes and pull requests to `main`, builds
+`WinRTP.exe`, and then uses the real tools on its throw-away machine: every tweak is
+turned on and off, the hosts file and the firewall are reset and put back, an account is
+made and deleted, old junk is removed, and the exe has to open the window.
+`tests\Machine.Tests.ps1` refuses to run anywhere else.
 
 ## Safety
 

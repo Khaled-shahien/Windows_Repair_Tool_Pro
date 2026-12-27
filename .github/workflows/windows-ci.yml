@@ -44,6 +44,14 @@ jobs:
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-exe.ps1
 
+      # Changes Windows and puts it back. The machine is thrown away after the job.
+      - name: Try the real tools and the exe on this machine
+        shell: powershell
+        run: |
+          Import-Module Pester -RequiredVersion 6.3.0
+          $r = Invoke-Pester -Path tests\Machine.Tests.ps1 -Output Detailed -PassThru
+          if ($r.Result -ne 'Passed' -or $r.PassedCount -eq 0) { exit 1 }
+
       - name: Upload WinRTP.exe
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

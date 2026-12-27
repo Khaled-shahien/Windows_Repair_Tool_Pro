@@ -210,6 +210,13 @@ Write-Host 'Batch engine'
 Check 'Batch engine supports the GUI --run dispatch' ($batText -match '"%~1"=="--run"')
 Check 'Batch engine shows the Created By credit' ($batText -match 'Created By Eng / Khaled Shahien')
 
+Write-Host 'Tests'
+$machine = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Machine.Tests.ps1'))
+$stop = "if (`$env:GITHUB_ACTIONS -ne 'true' -or `$env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw "
+Check 'The tests that change Windows stop on any PC but a throw-away one' ([regex]::Matches($machine, '(?m)^Before(Discovery|All) \{\r?\n    ' + [regex]::Escape($stop)).Count -eq 2)
+$runner = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Invoke-AllTests.ps1'))
+Check 'The normal test run leaves them out' ($runner -notmatch 'Machine\.Tests' -and $runner -notmatch '\*\.Tests')
+
 Write-Host ''
 Write-Host ("{0} passed, {1} failed" -f $script:Passed, $script:Failed)
 if ($script:Failed -gt 0) { exit 1 }
