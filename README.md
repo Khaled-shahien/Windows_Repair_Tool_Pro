@@ -186,7 +186,7 @@ Install-Module PSScriptAnalyzer -RequiredVersion 1.25.0 -Scope CurrentUser -Forc
 powershell -ExecutionPolicy Bypass -File tests\Invoke-AllTests.ps1
 ```
 
-This runs 63 static checks, PSScriptAnalyzer and 401 Pester tests, and needs no
+This runs 63 static checks, PSScriptAnalyzer and 405 Pester tests, and needs no
 Administrator rights. The tests never repair, clean or change the PC: the registry is a
 scratch key, files are in a temporary folder, and every command that changes Windows is
 replaced by one that fails.
