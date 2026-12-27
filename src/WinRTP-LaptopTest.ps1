@@ -305,7 +305,7 @@ $CollectWork = {
         if ($cc) { $r.Cycles = [int]$cc.CycleCount }
         if ($r.Design -le 0 -or $r.Full -le 0) {
             try {
-                $x = Join-Path $env:TEMP 'WinRTP-battery.xml'
+                $x = Join-Path $env:TEMP ('WinRTP-battery-' + [guid]::NewGuid().ToString('N') + '.xml')
                 & powercfg.exe /batteryreport /xml /output $x | Out-Null
                 [xml]$doc = Get-Content -LiteralPath $x -Raw
                 $bat = @($doc.BatteryReport.Batteries.Battery)[0]
@@ -435,19 +435,19 @@ function Set-Footer([bool]$manual) {
     $ui.Footer.Children.Clear()
     if ($manual) {
         $s = New-Btn (L 'Skip' 'تخطي') 0 'normal'
-        $s.Add_Click({ if ($Res[$script:Current] -eq 'pending') { Set-Result $script:Current 'skip' }; Go-Next })
+        $s.Add_Click({ if ($Res[$script:Current] -eq 'pending') { Set-Result $script:Current 'skip' }; Show-NextTest })
         $f = New-Btn (L 'Not working' 'لا يعمل') 0xE711 'fail'
-        $f.Add_Click({ Set-Result $script:Current 'fail'; Go-Next })
+        $f.Add_Click({ Set-Result $script:Current 'fail'; Show-NextTest })
         $p = New-Btn (L 'Works' 'يعمل') 0xE73E 'pass'
-        $p.Add_Click({ Set-Result $script:Current 'pass'; Go-Next })
+        $p.Add_Click({ Set-Result $script:Current 'pass'; Show-NextTest })
         [void]$ui.Footer.Children.Add($s); [void]$ui.Footer.Children.Add($f); [void]$ui.Footer.Children.Add($p)
     } else {
         $n = New-Btn (L 'Next' 'التالي') 0 'primary'
-        $n.Add_Click({ Go-Next })
+        $n.Add_Click({ Show-NextTest })
         [void]$ui.Footer.Children.Add($n)
     }
 }
-function Go-Next {
+function Show-NextTest {
     $ids = @($Tests | ForEach-Object { $_.Id })
     $i = [array]::IndexOf($ids, $script:Current)
     if ($i -ge 0 -and $i -lt $ids.Count - 1) { Show-Test $ids[$i + 1] } else { Show-Report }
@@ -733,7 +733,7 @@ $window.Add_PreviewKeyUp({
 # --- Touchpad
 $script:TpDone = @{}
 $script:TpPills = @{}
-function Mark-Tp([string]$k) {
+function Set-TpMark([string]$k) {
     if ($script:TpDone.ContainsKey($k)) { return }
     $script:TpDone[$k] = $true
     if ($script:TpPills[$k]) { Set-Pill $script:TpPills[$k] $true }
@@ -772,17 +772,17 @@ function Show-Page-touchpad {
         $pts = $script:TpLine.Points
         if ($pts.Count -gt 1500) { $pts.RemoveAt(0) }
         $pts.Add($_.GetPosition($this))
-        if ($pts.Count -gt 40) { Mark-Tp 'move' }
+        if ($pts.Count -gt 40) { Set-TpMark 'move' }
     })
     $cv.Add_MouseDown({
         switch ([string]$_.ChangedButton) {
-            'Left'   { Mark-Tp 'left'; if ($_.ClickCount -ge 2) { Mark-Tp 'double' } }
-            'Right'  { Mark-Tp 'right' }
-            'Middle' { Mark-Tp 'middle' }
+            'Left'   { Set-TpMark 'left'; if ($_.ClickCount -ge 2) { Set-TpMark 'double' } }
+            'Right'  { Set-TpMark 'right' }
+            'Middle' { Set-TpMark 'middle' }
         }
         $_.Handled = $true
     })
-    $cv.Add_MouseWheel({ if ($_.Delta -gt 0) { Mark-Tp 'up' } else { Mark-Tp 'down' }; $_.Handled = $true })
+    $cv.Add_MouseWheel({ if ($_.Delta -gt 0) { Set-TpMark 'up' } else { Set-TpMark 'down' }; $_.Handled = $true })
     [void]$s.Children.Add($bd)
     $ui.Body.Content = $s
 }
@@ -895,7 +895,7 @@ function New-ToneWav([double[]]$freqs, [int]$ms, [double]$left, [double]$right, 
     return $mem
 }
 $script:Tones = @{}
-function Play-Tone([string]$kind) {
+function Start-Tone([string]$kind) {
     try {
         if ($script:Player) { $script:Player.Stop() }
         if (-not $script:Tones.ContainsKey($kind)) {
@@ -923,7 +923,7 @@ function Show-Page-speakers {
         $b = New-Btn $x[1] 0xE767 'primary'
         $b.Tag = $x[0]
         $b.Margin = Thk 0 0 10 10
-        $b.Add_Click({ Play-Tone $this.Tag })
+        $b.Add_Click({ Start-Tone $this.Tag })
         [void]$hs.Children.Add($b)
     }
     [void]$p.Children.Add($hs)
@@ -1387,7 +1387,7 @@ $ui.ReportBtn.Add_Click({ Show-Report })
 Update-Progress
 if (-not $TestMap.ContainsKey($Page)) { $Page = 'info' }
 
-function On-InfoReady($r) {
+function Update-InfoPage($r) {
     $script:Info = $r
     $ui.AppModel.Text = ''
     if ($r) {
@@ -1398,7 +1398,7 @@ function On-InfoReady($r) {
     if ($script:Current -and $script:Current -ne 'report') { Show-Test $script:Current }
 }
 $window.Add_ContentRendered({
-    Start-Bg $CollectWork { param($r) On-InfoReady $r }
+    Start-Bg $CollectWork { param($r) Update-InfoPage $r }
     Show-Test $Page
 })
 $window.Add_Closed({

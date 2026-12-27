@@ -105,7 +105,7 @@ function HtmlEnc([string]$s) { return [Net.WebUtility]::HtmlEncode($s) }
 function Get-BatteryHealth {
     $r = $null
     try {
-        $x = Join-Path $env:TEMP 'WinRTP-battery.xml'
+        $x = Join-Path (Get-WrtpFolder 'Temp') 'battery.xml'
         & powercfg.exe /batteryreport /xml /output $x | Out-Null
         [xml]$doc = Get-Content -LiteralPath $x -Raw
         $b = @($doc.BatteryReport.Batteries.Battery)[0]

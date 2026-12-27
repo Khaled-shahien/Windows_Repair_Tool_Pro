@@ -56,7 +56,8 @@ Describe 'Driver engine' {
         Mock Write-Host { }
         Mock Out-Host { }
     }
-    BeforeEach { $script:Worked = 0; $script:NotWorked = 0; $script:NeedsRestart = $false }
+    BeforeEach { Use-Scratch; $script:Worked = 0; $script:NotWorked = 0; $script:NeedsRestart = $false }
+    AfterEach { Remove-Scratch }
     AfterAll { $global:LASTEXITCODE = 0 }
 
     It 'ends with <Expected> after <Good> that worked, <Bad> that did not, restart <Restart>' -ForEach @(
@@ -92,6 +93,29 @@ Describe 'Driver engine' {
         Invoke-HPOfficial $false $null | Should -BeFalse
         Should -Invoke Start-Process -Times 0 -Exactly
         Get-ExitCode | Should -Be 1
+    }
+    It 'checks and installs a copy that other programs cannot change, and removes it afterwards' {
+        $pack = Join-Path $TestDrive 'SurfaceLaptop4_Intel_Win11.msi'
+        [IO.File]::WriteAllText($pack, 'pack')
+        $script:seen = New-Object Collections.ArrayList
+        Mock Get-PackTrust { [void]$script:seen.Add($path); 'Microsoft' }
+        Mock Start-Process { [void]$script:seen.Add($ArgumentList[1].Trim('"')); [pscustomobject]@{ ExitCode = 0 } }
+        Install-SurfaceMsi $pack | Should -BeTrue
+        $script:seen.Count | Should -Be 2
+        $script:seen[0] | Should -Be $script:seen[1]
+        $script:seen[0] | Should -BeLike ((Get-WrtpPath 'Downloads') + '\*')
+        Test-Path -LiteralPath $script:seen[0] | Should -BeFalse
+        Test-Path -LiteralPath $pack | Should -BeTrue
+    }
+    It 'does not install a pack that was changed' {
+        $pack = Join-Path $TestDrive 'SurfaceLaptop4_Bad.msi'
+        [IO.File]::WriteAllText($pack, 'pack')
+        Mock Get-PackTrust { 'Damaged' }
+        Mock Start-Process { throw 'started' }
+        Install-SurfaceMsi $pack | Should -BeFalse
+        Should -Invoke Start-Process -Times 0 -Exactly
+        Get-ExitCode | Should -Be 1
+        Test-Path -LiteralPath $pack | Should -BeTrue
     }
     It 'installs only the drivers that match a device' {
         $folder = Join-Path $TestDrive 'Drivers'

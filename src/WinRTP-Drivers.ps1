@@ -20,6 +20,7 @@ param(
     [string]$Path = ''
 )
 
+. (Join-Path (Split-Path -Parent $PSCommandPath) 'WinRTP-Core.ps1')
 $ErrorActionPreference = 'Continue'
 # How it ended: the exit code is built from these at the end of the file
 $script:Worked = 0
@@ -223,7 +224,7 @@ function Test-IsAdmin {
 # ------------------------------------------------------------------
 function Invoke-DeviceRescan {
     Write-Step 'Asking Windows to re-detect hardware and use drivers it already has...'
-    $out = & pnputil.exe /scan-devices 2>&1
+    [void](& pnputil.exe /scan-devices 2>&1)
     if ($LASTEXITCODE -ne 0) {
         # Older Windows 10 builds do not have /scan-devices; it also needs Administrator rights
         Write-Line ('   (hardware re-scan skipped, pnputil code ' + $LASTEXITCODE + ')') 'DarkGray'
@@ -355,7 +356,7 @@ function Install-FromFolder([string]$folder, $problems, [bool]$askAll = $true) {
     $ok = 0
     foreach ($m in $toInstall) {
         Write-Line ('   ' + $m.Name) 'White'
-        $out = & pnputil.exe /add-driver $m.FullName /install 2>&1
+        [void](& pnputil.exe /add-driver $m.FullName /install 2>&1)
         if ($LASTEXITCODE -eq 3010) { $script:NeedsRestart = $true }
         if ($LASTEXITCODE -eq 0 -or $LASTEXITCODE -eq 3010) { $ok++; Add-Outcome $true; Write-Line '     installed' 'Green' }
         else { Add-Outcome $false; Write-Line ('     not installed (pnputil code ' + $LASTEXITCODE + ')') 'DarkYellow' }
@@ -581,9 +582,7 @@ function Get-SurfaceSaveFolder($entry) {
         $t = Join-Path $f ('Surface\' + $entry.Id)
         try { New-Item -ItemType Directory -Force -Path $t -ErrorAction Stop | Out-Null; return $t } catch { }
     }
-    $t = Join-Path $env:TEMP ('WinRTP\Surface\' + $entry.Id)
-    New-Item -ItemType Directory -Force -Path $t | Out-Null
-    return $t
+    return (Get-WrtpFolder ('Downloads\Surface\' + $entry.Id))
 }
 
 # File name prefix Microsoft uses, e.g. 'Surface Laptop 7th Edition (Snapdragon)' -> SurfaceLaptop7
@@ -599,7 +598,7 @@ function Find-LocalSurfaceMsi($entry) {
     $dirs = @(Get-DriverFolders)
     $dl = Join-Path $env:USERPROFILE 'Downloads'
     if (Test-Path -LiteralPath $dl) { $dirs += $dl }
-    $dirs += (Join-Path $env:TEMP 'WinRTP')
+    $dirs += (Get-WrtpPath 'Downloads')
     $found = @()
     foreach ($d in $dirs) {
         if (-not (Test-Path -LiteralPath $d)) { continue }
@@ -648,28 +647,45 @@ function Get-PackTrust([string]$path) {
 
 # The pack may come from Downloads or a USB stick and is installed as Administrator,
 # so a matching file name alone is not enough.
-function Confirm-SurfaceMsi([string]$msi) {
+function Confirm-SurfaceMsi([string]$msi, [string]$source = $msi) {
     switch (Get-PackTrust $msi) {
         'Microsoft' { Write-Line '[OK] Signed by Microsoft.' 'Green'; return $true }
         'Damaged' {
             Add-Outcome $false
             Write-Line '[X] This file was changed or did not download completely, so it was not installed.' 'Red'
-            Write-Line ('    Delete it and run this tool again: ' + $msi) 'Yellow'
+            Write-Line ('    Delete it and run this tool again: ' + $source) 'Yellow'
             return $false
         }
         default {
             Write-Line '[!] This file is not signed by Microsoft. Only continue if you downloaded it from microsoft.com yourself:' 'Yellow'
-            Write-Line ('    ' + $msi) 'Yellow'
+            Write-Line ('    ' + $source) 'Yellow'
             return (Test-Yes (Read-Choice 'Install it anyway? [y/N]:') $false)
         }
     }
 }
 
-function Install-SurfaceMsi([string]$msi) {
-    if (-not (Confirm-SurfaceMsi $msi)) { return $false }
+# A pack in Downloads or on a USB stick can be changed by any program after it was checked. So the check and
+# the installation both use a copy in a folder that only administrators can write to.
+function Copy-ToSafeFolder([string]$file) {
+    $safe = Get-WrtpFolder 'Downloads'
+    if ([IO.Path]::GetFullPath($file).StartsWith([IO.Path]::GetFullPath($safe) + '\', [StringComparison]::OrdinalIgnoreCase)) { return $file }
+    $dir = Get-WrtpFolder ('Downloads\Install-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    $copy = Join-Path $dir (Split-Path -Leaf $file)
+    Copy-Item -LiteralPath $file -Destination $copy -ErrorAction Stop
+    return $copy
+}
+function Install-SurfaceMsi([string]$source) {
+    Write-Step 'Preparing the driver pack...'
+    try { $msi = Copy-ToSafeFolder $source }
+    catch { Add-Outcome $false; Write-Line ('[X] The pack could not be copied: ' + $_.Exception.Message) 'Red'; return $false }
+    try { return (Install-CheckedMsi $msi $source) }
+    finally { if ($msi -ne $source) { Remove-Item -LiteralPath (Split-Path -Parent $msi) -Recurse -Force -ErrorAction SilentlyContinue } }
+}
+function Install-CheckedMsi([string]$msi, [string]$source) {
+    if (-not (Confirm-SurfaceMsi $msi $source)) { return $false }
     Write-Step ('Installing ' + (Split-Path -Leaf $msi) + ' ...')
     Write-Line '   Keep the charger connected. The screen may flicker while drivers and firmware install.' 'Yellow'
-    $log = Join-Path $env:TEMP ('WinRTP-Surface-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
+    $log = Join-Path (Get-WrtpFolder 'Logs') ('Surface-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
     $p = Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', ('"' + $msi + '"'), '/passive', '/norestart', '/l*v', ('"' + $log + '"')) -Wait -PassThru
     switch ($p.ExitCode) {
         0       { Write-Line '[OK] Surface drivers and firmware installed.' 'Green' }
