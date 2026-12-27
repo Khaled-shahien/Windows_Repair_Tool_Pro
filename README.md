@@ -192,8 +192,8 @@ scratch key, files are in a temporary folder, and every command that changes Win
 replaced by one that fails.
 
 GitHub Actions runs the same checks on pushes and pull requests to `main`, builds
-`WinRTP.exe`, and then uses the real tools on its throw-away machine: every tweak is
-turned on and off, the hosts file and the firewall are reset and put back, an account is
+`WinRTP.exe`, and then uses the real tools on its throw-away machine: each tweak that
+is not set there already is turned on and off, the hosts file and the firewall are reset and put back, an account is
 made and deleted, old junk is removed, and the exe has to open the window.
 `tests\Machine.Tests.ps1` refuses to run anywhere else.
 
