@@ -5,10 +5,15 @@
 :: ====================================================
 title WinRTP GUI - Created By Eng / Khaled Shahien
 
-net session >nul 2>&1
+:: See the first lines of WindowsRepairToolPro.bat
+set "ComSpec=%SystemRoot%\System32\cmd.exe"
+set "PSModulePath=%SystemRoot%\System32\WindowsPowerShell\v1.0\Modules"
+set "NoDefaultCurrentDirectoryInExePath=1"
+set "WRTP_SELF=%~f0"
+fltmc >nul 2>&1
 if %errorLevel% neq 0 (
     echo Requesting Administrator Access...
-    powershell -NoProfile -Command "Start-Process '%~f0' -Verb RunAs"
+    powershell -NoProfile -Command "Start-Process -FilePath $env:WRTP_SELF -Verb RunAs"
     exit /b
 )
 

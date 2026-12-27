@@ -1,6 +1,16 @@
 @echo off
 
 set "WRTP_VERSION="
+:: Every program can write to the environment, the Documents folder and the folder with "winget" of the person.
+:: Nothing from there may decide what runs here as administrator.
+set "ComSpec=%SystemRoot%\System32\cmd.exe"
+set "PSModulePath=%SystemRoot%\System32\WindowsPowerShell\v1.0\Modules"
+set "NoDefaultCurrentDirectoryInExePath=1"
+:: The name of the file where the window reads how a tool ended: letters a-f and digits only
+for /f "delims=0123456789abcdef" %%R in ("%WINRTP_RESULT%") do set "WINRTP_RESULT="
+set "WRTP_WINGET="
+set "WRTP_DIR=%~dp0"
+for /f "tokens=2,*" %%A in ('reg query "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion" /v ProgramFilesDir 2^>nul ^| findstr REG_SZ') do set "ProgramFiles=%%B"
 :: Files that run as administrator are never put where other programs can change them
 set "WRTP_TMP=%ProgramFiles%\WinRTP\Temp"
 if exist "%~dp0Version.txt" set /p WRTP_VERSION=<"%~dp0Version.txt"
@@ -38,7 +48,9 @@ set "C_YOUTUBE=https://www.youtube.com/@Khaled-Shahien"
 :: ====================================================
 set "WRTP_SELF=%~f0"
 set "WRTP_ARGS=%*"
-net session >nul 2>&1
+:: fltmc only answers an administrator. "net session" also fails when the Server service is off, and then
+:: this file would start itself again without end.
+fltmc >nul 2>&1
 if %errorLevel% neq 0 (
     echo Requesting Administrator Access...
     powershell -NoProfile -Command "$a = @{ FilePath = $env:WRTP_SELF; Verb = 'RunAs' }; if ($env:WRTP_ARGS) { $a.ArgumentList = $env:WRTP_ARGS }; Start-Process @a"
@@ -1001,7 +1013,7 @@ if "%app_ch%"=="3" goto install_core_runtimes
 
 if "%app_ch%"=="4" set "app_id=Google.Chrome" & goto install_silent
 if "%app_ch%"=="5" set "app_id=Mozilla.Firefox" & goto install_silent
-if "%app_ch%"=="6" set "app_id=XP8C9QZMS2PC1T" & goto install_silent
+if "%app_ch%"=="6" set "app_id=Brave.Brave" & goto install_silent
 if "%app_ch%"=="7" set "app_id=Tonec.InternetDownloadManager" & goto install_silent
 if "%app_ch%"=="8" set "app_id=Discord.Discord" & goto install_silent
 if "%app_ch%"=="9" set "app_id=Zoom.Zoom" & goto install_silent
@@ -1034,7 +1046,7 @@ for %%F in ("%backup_path%") do if not exist "%%~dpF" mkdir "%%~dpF" >nul 2>&1
 echo.
 echo %YELLOW%Saving the list, please wait...%RESET%
 if exist "%backup_path%.new" del /q "%backup_path%.new" >nul 2>&1
-winget export -o "%backup_path%.new" --source winget --accept-source-agreements
+"%WRTP_WINGET%" export -o "%backup_path%.new" --source winget --accept-source-agreements
 set "WRTP_RC=1"
 if exist "%backup_path%.new" move /y "%backup_path%.new" "%backup_path%" >nul 2>&1 && set "WRTP_RC=0"
 echo.
@@ -1074,9 +1086,11 @@ if not exist "%restore_path%" (
 )
 echo %YELLOW%Installing the apps of this list. This can take a while...%RESET%
 echo.
-winget import -i "%restore_path%" --accept-source-agreements --accept-package-agreements
-set "WRTP_RC=0"
-if errorlevel 1 set "WRTP_RC=4"
+"%WRTP_WINGET%" import -i "%restore_path%" --accept-source-agreements --accept-package-agreements
+set "winget_rc=%errorlevel%"
+:: The errors of winget are negative numbers, so "if errorlevel 1" would not see them
+set "WRTP_RC=4"
+if "%winget_rc%"=="0" set "WRTP_RC=0"
 echo.
 if "%WRTP_RC%"=="0" (
     echo %GREEN%[OK] All apps of the list are installed.%RESET%
@@ -1105,18 +1119,25 @@ echo %CYAN%====================================================%RESET%
 echo %YELLOW%      Installing ALL Core ^& Legacy Runtimes%RESET%
 echo %CYAN%====================================================%RESET%
 echo %WHITE%This will install: Modern ^& Legacy Visual C++, DirectX,%RESET%
-echo %WHITE%.NET 8, WebView2, XNA Framework, and Java JRE.%RESET%
+echo %WHITE%.NET 8, WebView2, XNA Framework, and Java from Oracle.%RESET%
+echo %WHITE%Oracle Java is free for personal use. At work, check its licence first.%RESET%
+echo.
+choice /c YN /n /m "Install all 13? (Y/N): "
+if errorlevel 2 goto menu_apps
 echo.
 echo %RED%[!] Please wait, this might take up to 10 minutes...%RESET%
 echo.
 
 set "fail_count=0"
+set "pkg_restart="
 for %%r in (Microsoft.VCRedist.2015+.x64 Microsoft.VCRedist.2015+.x86 Microsoft.VCRedist.2013.x64 Microsoft.VCRedist.2013.x86 Microsoft.VCRedist.2012.x64 Microsoft.VCRedist.2012.x86 Microsoft.VCRedist.2010.x64 Microsoft.VCRedist.2010.x86 Microsoft.DirectX Microsoft.DotNet.DesktopRuntime.8 Microsoft.EdgeWebView2Runtime Microsoft.XNARedist Oracle.JavaRuntimeEnvironment) do call :install_pkg %%r
 
 echo.
 if %fail_count% equ 0 (
     set "WRTP_RC=0"
     echo %GREEN%[OK] All runtimes are installed.%RESET%
+    if defined pkg_restart set "WRTP_RC=3"
+    if defined pkg_restart echo %YELLOW%Restart the PC to finish.%RESET%
 ) else (
     set "WRTP_RC=4"
     echo %YELLOW%[!] %fail_count% of 13 runtimes could not be installed.%RESET%
@@ -1130,7 +1151,7 @@ set "WRTP_RC=2"
 call :ensure_winget || goto menu_apps
 echo.
 echo %YELLOW%Installing %app_id% Silently... Please wait...%RESET%
-winget install --id "%app_id%" --silent --accept-source-agreements --accept-package-agreements --source winget
+"%WRTP_WINGET%" install --id "%app_id%" --silent --accept-source-agreements --accept-package-agreements --source winget
 call :winget_result %errorlevel%
 call :safe_pause
 goto menu_apps
@@ -1285,7 +1306,7 @@ echo %CYAN%====================================================%RESET%
 echo.
 echo %YELLOW%Loading installed applications list... Please wait...%RESET%
 echo.
-winget list
+"%WRTP_WINGET%" list
 echo.
 echo %CYAN%====================================================%RESET%
 echo %WHITE%Please copy and paste the %GREEN%ID%WHITE% or %GREEN%Name%WHITE% of the app you want to delete from the list above.%RESET%
@@ -1302,8 +1323,8 @@ choice /c YN /n /m "Uninstall %un_app_id%? Its settings can be removed too. (Y/N
 if errorlevel 2 goto menu_apps
 echo.
 echo %YELLOW%Uninstalling %un_app_id%. Please wait...%RESET%
-winget uninstall --id "%un_app_id%" --exact --silent
-if errorlevel 1 winget uninstall "%un_app_id%" --silent
+"%WRTP_WINGET%" uninstall --id "%un_app_id%" --exact --silent
+if not "%errorlevel%"=="0" "%WRTP_WINGET%" uninstall "%un_app_id%" --silent
 call :winget_result %errorlevel%
 call :safe_pause
 goto menu_apps
@@ -1319,7 +1340,7 @@ echo.
 echo %YELLOW%Checking for available updates... Please wait...%RESET%
 echo.
 
-winget upgrade --source winget
+"%WRTP_WINGET%" upgrade --source winget
 echo.
 echo %CYAN%====================================================%RESET%
 echo %GREEN%[1]%RESET% Update ALL Apps Automatically
@@ -1336,7 +1357,7 @@ if "%up_choice%"=="" goto menu_apps
 if "%up_choice%"=="1" (
     echo.
     echo %YELLOW%Updating ALL applications silently...%RESET%
-    winget upgrade --all --silent --accept-source-agreements --accept-package-agreements --source winget
+    "%WRTP_WINGET%" upgrade --all --silent --accept-source-agreements --accept-package-agreements --source winget
     call :winget_updated
     call :safe_pause
     goto menu_apps
@@ -1357,7 +1378,7 @@ if "%single_up_id%"=="" goto apps_updater_wizard
 
 echo.
 echo %YELLOW%Updating %single_up_id% Silently...%RESET%
-winget upgrade --id "%single_up_id%" --silent --accept-source-agreements --accept-package-agreements --source winget
+"%WRTP_WINGET%" upgrade --id "%single_up_id%" --silent --accept-source-agreements --accept-package-agreements --source winget
 call :winget_result %errorlevel%
 call :safe_pause
 if defined WRTP_GUI goto menu_apps
@@ -1381,7 +1402,7 @@ echo %YELLOW%Searching for "%custom_app%" in Microsoft Database...%RESET%
 echo %CYAN%----------------------------------------------------%RESET%
 echo.
 
-winget search "%custom_app%" --source winget
+"%WRTP_WINGET%" search "%custom_app%" --source winget
 if %errorlevel% neq 0 (
     echo.
     echo %RED%[X] No applications found with the name "%custom_app%".%RESET%
@@ -1405,22 +1426,33 @@ if "%app_id_choice%"=="" goto menu_apps
 
 echo.
 echo %YELLOW%Installing %app_id_choice% Silently... Please wait...%RESET%
-winget install --id "%app_id_choice%" --silent --accept-source-agreements --accept-package-agreements --source winget
+"%WRTP_WINGET%" install --id "%app_id_choice%" --silent --accept-source-agreements --accept-package-agreements --source winget
 
 call :winget_result %errorlevel%
 call :safe_pause
 goto menu_apps
+
+:open_msc
+:: Started with their program by full path. What belongs to ".msc" files can be changed by every program.
+if exist "%SystemRoot%\System32\%~1" (
+    start "" "%SystemRoot%\System32\mmc.exe" "%SystemRoot%\System32\%~1"
+    exit /b 0
+)
+echo %RED%[X] %~1 is not part of this edition of Windows.%RESET%
+set "WRTP_RC=1"
+call :safe_pause
+exit /b 1
 
 :open_taskmgr
 start taskmgr
 goto menu_maintenance
 
 :open_services
-start services.msc
+call :open_msc services.msc
 goto menu_maintenance
 
 :open_devicemgr
-start devmgmt.msc
+call :open_msc devmgmt.msc
 goto menu_maintenance
 
 :open_diskcleanup
@@ -1436,7 +1468,7 @@ start regedit
 goto menu_maintenance
 
 :open_startup
-start shell:startup
+"%SystemRoot%\explorer.exe" "shell:startup"
 goto menu_maintenance
 
 :open_resmon
@@ -1444,7 +1476,7 @@ start resmon
 goto menu_maintenance
 
 :open_eventviewer
-start eventvwr.msc
+call :open_msc eventvwr.msc
 goto menu_maintenance
 
 :open_reliability
@@ -1456,11 +1488,11 @@ start control admintools
 goto menu_maintenance
 
 :open_programs
-start appwiz.cpl
+start "" "%SystemRoot%\System32\control.exe" appwiz.cpl
 goto menu_maintenance
 
 :open_networkreset
-start ms-settings:network-status
+"%SystemRoot%\explorer.exe" "ms-settings:network-status"
 goto menu_maintenance
 
 :open_dxdiag
@@ -1472,11 +1504,11 @@ start msinfo32
 goto menu_maintenance
 
 :open_temp
-start %temp%
+"%SystemRoot%\explorer.exe" "%temp%"
 goto menu_maintenance
 
 :open_advancedsys
-start sysdm.cpl
+start "" "%SystemRoot%\System32\control.exe" sysdm.cpl
 goto menu_maintenance
 
 :open_memorydiag
@@ -1484,39 +1516,39 @@ mdsched.exe
 goto menu_maintenance
 
 :open_diskmgmt
-start diskmgmt.msc
+call :open_msc diskmgmt.msc
 goto menu_maintenance
 
 :open_compmgmt
-start compmgmt.msc
+call :open_msc compmgmt.msc
 goto menu_maintenance
 
 :open_gpedit
-start gpedit.msc
+call :open_msc gpedit.msc
 goto menu_maintenance
 
 :open_powercfg
-start powercfg.cpl
+start "" "%SystemRoot%\System32\control.exe" powercfg.cpl
 goto menu_maintenance
 
 :open_soundcpl
-start mmsys.cpl
+start "" "%SystemRoot%\System32\control.exe" mmsys.cpl
 goto menu_maintenance
 
 :open_ncpa
-start ncpa.cpl
+start "" "%SystemRoot%\System32\control.exe" ncpa.cpl
 goto menu_maintenance
 
 :open_taskschd
-start taskschd.msc
+call :open_msc taskschd.msc
 goto menu_maintenance
 
 :open_firewall
-start wf.msc
+call :open_msc wf.msc
 goto menu_maintenance
 
 :open_lusrmgr
-start lusrmgr.msc
+call :open_msc lusrmgr.msc
 goto menu_maintenance
 
 :open_netplwiz
@@ -1524,11 +1556,11 @@ start netplwiz
 goto menu_maintenance
 
 :open_perfmon
-start perfmon.msc
+call :open_msc perfmon.msc
 goto menu_maintenance
 
 :open_wusettings
-start ms-settings:windowsupdate
+"%SystemRoot%\explorer.exe" "ms-settings:windowsupdate"
 goto menu_maintenance
 
 :add_user
@@ -1667,7 +1699,7 @@ echo %YELLOW%Installing Windows product key...%RESET%
 echo.
 
 <nul set /p "=%GREEN%"
-cscript //nologo "%windir%\system32\slmgr.vbs" /ipk %WO_WINKEY%
+cscript //nologo "%SystemRoot%\System32\slmgr.vbs" /ipk %WO_WINKEY%
 set "WO_IPK_RESULT=%ERRORLEVEL%"
 <nul set /p "=%RESET%"
 
@@ -1685,7 +1717,7 @@ if not "%WO_IPK_RESULT%"=="0" (
 echo %YELLOW%Activating Windows...%RESET%
 echo.
 
-cscript //nologo "%windir%\system32\slmgr.vbs" /ato
+cscript //nologo "%SystemRoot%\System32\slmgr.vbs" /ato
 set "WO_ATO_RESULT=%ERRORLEVEL%"
 
 set "WRTP_RC=0"
@@ -1746,7 +1778,7 @@ set "WO_TARGET_ID="
 set "WO_TARGET_NAME="
 set "WO_WINKEY="
 
-dism /online /Get-TargetEditions > "%WO_TARGETS_FILE%" 2>&1
+dism /English /online /Get-TargetEditions > "%WO_TARGETS_FILE%" 2>&1
 
 echo %CYAN%Available Target Editions:%RESET%
 echo.
@@ -1779,7 +1811,10 @@ if not defined WO_WINKEY goto wo_invalid_target
 echo.
 echo %WHITE%Selected Target:%RESET% %GREEN%%WO_TARGET_NAME%%RESET%
 echo.
-echo %YELLOW%The matching Microsoft public KMS client key will be applied automatically.%RESET%
+echo %YELLOW%This uses the public volume key (KMS client key) that Microsoft lists for this edition.%RESET%
+echo %YELLOW%It changes the edition but it is not a licence. If this Windows is activated now, it is not%RESET%
+echo %YELLOW%activated any more afterwards, unless you own a licence for the new edition or your company%RESET%
+echo %YELLOW%has a KMS server. With a key of your own, choose C in the list instead.%RESET%
 echo.
 
 choice /c YN /n /m "Apply this edition change now? (Y/N): "
@@ -2112,6 +2147,7 @@ if errorlevel 2 goto wo_office_convert
 if errorlevel 1 goto wo_office_convert_prepare
 
 :wo_office_convert_prepare
+set "WRTP_RC=1"
 cls
 echo %CYAN%====================================================%RESET%
 echo %GREEN%            Preparing Office Conversion%RESET%
@@ -2135,7 +2171,7 @@ if not defined WO_OFFICE_ARCH (
     echo %RED%[X] Could not detect the installed Office architecture.%RESET%
     echo.
     call :safe_pause
-    goto wo_office_convert
+    goto menu_windows_office
 )
 
 echo %WHITE%Office Architecture:%RESET% %GREEN%%WO_OFFICE_ARCH%-bit%RESET%
@@ -2155,7 +2191,7 @@ if not defined WO_OFFICE_ROOT (
     echo %RED%[X] Could not locate the installed Office applications.%RESET%
     echo.
     call :safe_pause
-    goto wo_office_convert
+    goto menu_windows_office
 )
 
 set "WO_HAS_WORD="
@@ -2250,7 +2286,7 @@ set "WO_ODT_PACKAGE=%WO_ODT_DIR%\OfficeDeploymentTool.exe"
 set "WO_ODT_SETUP=%WO_ODT_DIR%\setup.exe"
 
 if not exist "%WO_ODT_DIR%" mkdir "%WO_ODT_DIR%"
-where winget >nul 2>&1
+call :find_winget
 
 if errorlevel 1 (
     echo.
@@ -2261,16 +2297,16 @@ if errorlevel 1 (
 	call :wo_cleanup_office_temp
 	
     call :safe_pause
-    goto wo_office_convert
+    goto menu_windows_office
 )
 
 echo.
 echo %YELLOW%Downloading the latest Office Deployment Tool from Microsoft...%RESET%
 echo.
 
-winget download --id Microsoft.OfficeDeploymentTool --exact --download-directory "%WO_ODT_DIR%" --accept-package-agreements --accept-source-agreements --disable-interactivity
+"%WRTP_WINGET%" download --id Microsoft.OfficeDeploymentTool --exact --download-directory "%WO_ODT_DIR%" --accept-package-agreements --accept-source-agreements --disable-interactivity
 
-if errorlevel 1 (
+if not "%errorlevel%"=="0" (
     echo.
     echo %RED%[X] Failed to download Office Deployment Tool.%RESET%
     echo.
@@ -2278,7 +2314,7 @@ if errorlevel 1 (
     call :wo_cleanup_office_temp
 
     call :safe_pause
-    goto wo_office_convert
+    goto menu_windows_office
 )
 
 set "WO_ODT_PACKAGE="
@@ -2295,7 +2331,7 @@ if not defined WO_ODT_PACKAGE (
     call :wo_cleanup_office_temp
 
     call :safe_pause
-    goto wo_office_convert
+    goto menu_windows_office
 )
 
 echo.
@@ -2315,7 +2351,7 @@ if not exist "%WO_ODT_SETUP%" (
     call :wo_cleanup_office_temp
 
     call :safe_pause
-    goto wo_office_convert
+    goto menu_windows_office
 )
 
 echo %GREEN%[OK] Office Deployment Tool extracted successfully.%RESET%
@@ -2350,7 +2386,7 @@ echo.
 call :wo_cleanup_office_temp
 
 call :safe_pause
-goto wo_office_convert
+goto menu_windows_office
 
 :wo_office_uninstall
 set "WRTP_RC=2"
@@ -2432,7 +2468,7 @@ set "WO_UNINSTALL_ODT_SETUP=%WO_UNINSTALL_ODT_DIR%\setup.exe"
 
 if not exist "%WO_UNINSTALL_ODT_DIR%" mkdir "%WO_UNINSTALL_ODT_DIR%"
 
-where winget >nul 2>&1
+call :find_winget
 
 if errorlevel 1 (
     echo.
@@ -2449,9 +2485,9 @@ if errorlevel 1 (
 echo %YELLOW%Downloading the latest Office Deployment Tool from Microsoft...%RESET%
 echo.
 
-winget download --id Microsoft.OfficeDeploymentTool --exact --download-directory "%WO_UNINSTALL_ODT_DIR%" --accept-package-agreements --accept-source-agreements --disable-interactivity
+"%WRTP_WINGET%" download --id Microsoft.OfficeDeploymentTool --exact --download-directory "%WO_UNINSTALL_ODT_DIR%" --accept-package-agreements --accept-source-agreements --disable-interactivity
 
-if errorlevel 1 (
+if not "%errorlevel%"=="0" (
     echo.
     echo %RED%[X] Failed to download Office Deployment Tool.%RESET%
     echo.
@@ -2703,16 +2739,19 @@ if not defined WO_OFFICEKEY goto menu_windows_office
 call :wo_check_key WO_OFFICEKEY || goto menu_windows_office
 
 echo.
+:: Asked before the key goes in. Taking a key out again could remove the one that Office works with now.
+choice /c YN /n /m "Install this key and activate Office now? (Y/N): "
+
+if errorlevel 2 (
+    set "WO_OFFICEKEY="
+    goto menu_windows_office
+)
+
+echo.
 echo %YELLOW%Installing Office product key...%RESET%
 echo.
 
 cscript //nologo "%WO_OSPP%" /inpkey:%WO_OFFICEKEY%
-
-echo.
-
-choice /c YN /n /m "Activate Office now? (Y=Activate / N=Cancel): "
-
-if errorlevel 2 goto wo_office_activation_declined
 
 echo.
 echo %YELLOW%Activating Microsoft Office...%RESET%
@@ -2730,30 +2769,6 @@ echo.
 cscript //nologo "%WO_OSPP%" /dstatus
 
 set "WO_OFFICEKEY="
-
-echo.
-call :safe_pause
-goto menu_windows_office
-
-:wo_office_activation_declined
-set "WRTP_RC=2"
-set "WO_LAST5=%WO_OFFICEKEY:~-5%"
-
-echo.
-echo %YELLOW%Activation cancelled.%RESET%
-echo %WHITE%Removing the just-entered key ending in %WO_LAST5% to restore the previous state...%RESET%
-echo.
-
-cscript //nologo "%WO_OSPP%" /unpkey:%WO_LAST5%
-
-echo.
-echo %WHITE%Current Office License Status:%RESET%
-echo.
-
-cscript //nologo "%WO_OSPP%" /dstatus
-
-set "WO_OFFICEKEY="
-set "WO_LAST5="
 
 echo.
 call :safe_pause
@@ -2783,12 +2798,13 @@ echo.
 echo %YELLOW%Removing Windows product key...%RESET%
 echo.
 
-cscript //nologo "%windir%\system32\slmgr.vbs" /upk
+cscript //nologo "%SystemRoot%\System32\slmgr.vbs" /upk
+set "slmgr_rc=%errorlevel%"
 set "WRTP_RC=0"
-if errorlevel 1 set "WRTP_RC=1"
+if not "%slmgr_rc%"=="0" set "WRTP_RC=1"
 
 echo.
-cscript //nologo "%windir%\system32\slmgr.vbs" /cpky
+cscript //nologo "%SystemRoot%\System32\slmgr.vbs" /cpky
 
 echo.
 echo %CYAN%----------------------------------------------------%RESET%
@@ -2933,7 +2949,7 @@ echo %WHITE%Current Edition:%RESET% %GREEN%%WO_CURRENT_NAME%%RESET%
 exit /b
 
 :wo_show_windows_summary
-cscript //nologo "%windir%\system32\slmgr.vbs" /dlv | findstr /i /c:"Name:" /c:"Description:" /c:"Product Key Channel:" /c:"License Status:"
+cscript //nologo "%SystemRoot%\System32\slmgr.vbs" /dlv | findstr /i /c:"Name:" /c:"Description:" /c:"Product Key Channel:" /c:"License Status:"
 
 if errorlevel 1 (
     echo %YELLOW%Windows license summary unavailable.%RESET%
@@ -2943,6 +2959,8 @@ if errorlevel 1 (
 exit /b
 
 :safe_pause
+:: The window reads the result here, in case the person closes this console instead of pressing a key
+if defined WRTP_GUI if defined WINRTP_RESULT >"%WRTP_TMP%\result_%WINRTP_RESULT%.txt" echo %WRTP_RC%
 echo.
 echo %CYAN%----------------------------------------------------%RESET%
 echo %YELLOW%Press any key to continue...%RESET%
@@ -2975,38 +2993,54 @@ echo %RED%[0]%RESET% Back to Main Menu
 echo %CYAN%----------------------------------------------------%RESET%
 set "about_ch="
 set /p "about_ch=%YELLOW%Choose a link to open: %RESET%"
-if "%about_ch%"=="1" if defined C_WHATSAPP  start "" "%C_WHATSAPP%"
-if "%about_ch%"=="2" if defined C_FACEBOOK  start "" "%C_FACEBOOK%"
-if "%about_ch%"=="3" if defined C_INSTAGRAM start "" "%C_INSTAGRAM%"
-if "%about_ch%"=="4" if defined C_LINKEDIN  start "" "%C_LINKEDIN%"
-if "%about_ch%"=="5" if defined C_GITHUB    start "" "%C_GITHUB%"
-if "%about_ch%"=="6" if defined C_UPWORK    start "" "%C_UPWORK%"
-if "%about_ch%"=="7" if defined C_YOUTUBE   start "" "%C_YOUTUBE%"
-if "%about_ch%"=="8" if defined C_EMAIL     start "" "mailto:%C_EMAIL%"
+if "%about_ch%"=="1" if defined C_WHATSAPP  "%SystemRoot%\explorer.exe" "%C_WHATSAPP%"
+if "%about_ch%"=="2" if defined C_FACEBOOK  "%SystemRoot%\explorer.exe" "%C_FACEBOOK%"
+if "%about_ch%"=="3" if defined C_INSTAGRAM "%SystemRoot%\explorer.exe" "%C_INSTAGRAM%"
+if "%about_ch%"=="4" if defined C_LINKEDIN  "%SystemRoot%\explorer.exe" "%C_LINKEDIN%"
+if "%about_ch%"=="5" if defined C_GITHUB    "%SystemRoot%\explorer.exe" "%C_GITHUB%"
+if "%about_ch%"=="6" if defined C_UPWORK    "%SystemRoot%\explorer.exe" "%C_UPWORK%"
+if "%about_ch%"=="7" if defined C_YOUTUBE   "%SystemRoot%\explorer.exe" "%C_YOUTUBE%"
+if "%about_ch%"=="8" if defined C_EMAIL     "%SystemRoot%\explorer.exe" "mailto:%C_EMAIL%"
 if "%about_ch%"=="0" goto menu
 goto about
 
 :: --- CALL FUNCTIONS ---
 
+:find_winget
+:: Sets WRTP_WINGET to the full path of Winget in Program Files. The short name "winget" belongs to a folder
+:: that every program of the person can write to.
+if defined WRTP_WINGET exit /b 0
+for /f "delims=" %%W in ('powershell -NoProfile -ExecutionPolicy Bypass -Command ". ($env:WRTP_DIR + 'WinRTP-Core.ps1'); Get-WrtpWinget"') do set "WRTP_WINGET=%%W"
+if defined WRTP_WINGET exit /b 0
+exit /b 1
+
 :ensure_winget
 :: Ends with 0 when Winget is ready. Callers go back to the menu when it is not.
-where winget >nul 2>&1 && exit /b 0
+call :find_winget && exit /b 0
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0WinRTP-System.ps1" -Action get_winget
-if not errorlevel 1 exit /b 0
 set "WRTP_RC=%errorlevel%"
+if not "%WRTP_RC%"=="0" goto ensure_winget_failed
+:: It is ready now. The caller has not done anything yet, so the result stays "cancelled" until it does.
+set "WRTP_RC=2"
+call :find_winget && exit /b 0
+set "WRTP_RC=1"
+:ensure_winget_failed
 call :safe_pause
 exit /b 1
 
 :winget_updated
-:: winget ends with an error when a single program could not be updated
-set "WRTP_RC=0"
-if errorlevel 1 set "WRTP_RC=4"
+:: winget ends with an error when a single program could not be updated. Its errors are negative numbers, so
+:: "if errorlevel 1" would not see them.
+set "winget_rc=%errorlevel%"
+set "WRTP_RC=4"
+if "%winget_rc%"=="0" set "WRTP_RC=0"
+if "%winget_rc%"=="-1978335189" set "WRTP_RC=0"
+if "%winget_rc%"=="-1978334967" set "WRTP_RC=3"
+if "%winget_rc%"=="-1978334965" set "WRTP_RC=3"
 echo.
-if "%WRTP_RC%"=="0" (
-    echo %GREEN%[OK] All programs are up to date.%RESET%
-) else (
-    echo %YELLOW%[!] Some programs were not updated. Read the text above.%RESET%
-)
+if "%WRTP_RC%"=="0" echo %GREEN%[OK] All programs are up to date.%RESET%
+if "%WRTP_RC%"=="3" echo %YELLOW%[OK] Updated. Restart the PC to finish.%RESET%
+if "%WRTP_RC%"=="4" echo %YELLOW%[!] Some programs were not updated. Read the text above.%RESET%
 goto :eof
 
 :winget_result
@@ -3015,19 +3049,28 @@ set "WRTP_RC=1"
 if "%~1"=="0" set "WRTP_RC=0"
 if "%~1"=="-1978335135" set "WRTP_RC=5"
 if "%~1"=="-1978335189" set "WRTP_RC=5"
+if "%~1"=="-1978334963" set "WRTP_RC=5"
+if "%~1"=="-1978334967" set "WRTP_RC=3"
+if "%~1"=="-1978334965" set "WRTP_RC=3"
 echo.
 if "%WRTP_RC%"=="0" echo %GREEN%[OK] Done.%RESET%
+if "%WRTP_RC%"=="3" echo %YELLOW%[OK] Done. Restart the PC to finish.%RESET%
 if "%WRTP_RC%"=="5" echo %GREEN%[OK] It is installed already and up to date.%RESET%
+if "%~1"=="-1978335215" echo %RED%[X] The downloaded file is not the one that its maker published, so Winget did not run it. Try again later.%RESET%& goto :eof
+if "%~1"=="-1978334966" echo %RED%[X] Restart the PC, then try again.%RESET%& goto :eof
 if "%WRTP_RC%"=="1" echo %RED%[X] Winget could not do it (code %~1). Check the ID and the internet connection.%RESET%
 goto :eof
 
 :install_pkg
 echo %YELLOW%Installing: %~1...%RESET%
-winget install --id "%~1" --silent --accept-source-agreements --accept-package-agreements --source winget >nul 2>&1
+"%WRTP_WINGET%" install --id "%~1" --silent --accept-source-agreements --accept-package-agreements --source winget >nul 2>&1
 set "pkg_rc=%errorlevel%"
 if "%pkg_rc%"=="0" goto :eof
 if "%pkg_rc%"=="-1978335135" goto :eof
 if "%pkg_rc%"=="-1978335189" goto :eof
+if "%pkg_rc%"=="-1978334963" goto :eof
+if "%pkg_rc%"=="-1978334967" set "pkg_restart=1" & goto :eof
+if "%pkg_rc%"=="-1978334965" set "pkg_restart=1" & goto :eof
 set /a fail_count+=1
 echo %RED%    [X] Failed: %~1%RESET%
 goto :eof
