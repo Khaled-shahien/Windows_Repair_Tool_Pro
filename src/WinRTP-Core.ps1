@@ -457,10 +457,10 @@ function Get-WrtpNewerChange($entry) {
 
 # Puts a whole entry back, newest item first. The entry stays in the list while something could not be put back.
 function Undo-WrtpChange($entry) {
-    $res = [pscustomobject]@{ Restored = 0; Kept = 0; Failed = 0; Messages = @(); Blocked = '' }
+    $res = [pscustomobject]@{ Restored = 0; Kept = 0; Failed = 0; Messages = @(); Blocked = $null }
     $newer = Get-WrtpNewerChange $entry
     if ($newer) {
-        $res.Blocked = $newer.Title; $res.Failed = 1
+        $res.Blocked = $newer; $res.Failed = 1
         $res.Messages = @('Undo the newer change first: ' + $newer.Title)
         return $res
     }

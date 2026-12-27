@@ -111,7 +111,7 @@ Describe 'WinRTP-Core' {
                 Save-WrtpChange ([pscustomobject]@{ Id = $n; Tool = 't'; Title = ('change ' + $n); Time = ''; Items = @($i) })
                 Set-WrtpChangeItem $i
             }
-            (Undo-WrtpChange (Get-WrtpChange '1')).Blocked | Should -Be 'change 2'
+            (Undo-WrtpChange (Get-WrtpChange '1')).Blocked.Title | Should -Be 'change 2'
             (Get-WrtpReg 'HKLM:\SOFTWARE\T' 'v').Text | Should -Be '2'
             [void](Undo-WrtpChange (Get-WrtpChange '2'))
             [void](Undo-WrtpChange (Get-WrtpChange '1'))

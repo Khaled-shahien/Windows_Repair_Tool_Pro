@@ -4,9 +4,19 @@
 
     A modern WPF front-end for WindowsRepairToolPro.bat. Every tool card runs the
     matching function of the batch engine (WindowsRepairToolPro.bat --run <label>)
-    in its own console window. Requires Windows PowerShell 5.1 (built into Windows 10/11).
+    in its own console window, and the window shows how it ended. Tweaks are switches that
+    work without a console. Requires Windows PowerShell 5.1 (built into Windows 10/11).
+
+    To look at the window without administrator rights:
+      powershell -STA -ExecutionPolicy Bypass -File WinRTP-GUI.ps1 -Preview
 #>
 
+param(
+    # Opens the window without administrator rights, only to look at it. No tool can be started.
+    [switch]$Preview,
+    # Used by the tests: builds the window and returns before it is shown
+    [switch]$Load
+)
 $ErrorActionPreference = 'Stop'
 
 # ------------------------------------------------------------------
@@ -15,13 +25,11 @@ $ErrorActionPreference = 'Stop'
 $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
 $isAdmin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $needSta = [Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'
-if (-not $isAdmin -or $needSta) {
+if (-not $Preview -and (-not $isAdmin -or $needSta)) {
     $argList = "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$PSCommandPath`""
-    if (-not $isAdmin) {
-        try { Start-Process powershell.exe -Verb RunAs -ArgumentList $argList } catch { }
-    } else {
-        Start-Process powershell.exe -ArgumentList $argList
-    }
+    # When the person answers No to Windows, there is nothing more to do
+    if (-not $isAdmin) { try { Start-Process powershell.exe -Verb RunAs -ArgumentList $argList } catch { exit } }
+    else { Start-Process powershell.exe -ArgumentList $argList }
     exit
 }
 
@@ -33,7 +41,8 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 $AppRoot   = Split-Path -Parent $PSCommandPath
 $BatPath   = Join-Path $AppRoot 'WindowsRepairToolPro.bat'
 $AvatarPath = Join-Path $AppRoot 'assets\avatar.jpg'
-$Version   = '2.2'
+$Version   = ''
+try { $Version = ([IO.File]::ReadAllText((Join-Path $AppRoot 'Version.txt'))).Trim() } catch { $Version = '?' }
 $CreatedBy = 'Created By Eng / Khaled Shahien'
 
 # ==================================================================
@@ -50,6 +59,14 @@ $Contacts = @(
     @{ Id='email';     Name='Gmail';     Url='mailto:shahienk856@gmail.com'; Display='shahienk856@gmail.com'; Color='#EA4335'; Glyph=0xE715; Letter='' }
     @{ Id='youtube';   Name='YouTube';   Url='https://www.youtube.com/@Khaled-Shahien'; Color='#FF0033'; Glyph=0xE768; Letter='' }
 )
+
+# Settings, undo list, history and tweaks are shared with the console engine
+$CorePath = Join-Path $AppRoot 'WinRTP-Core.ps1'
+if (-not (Test-Path -LiteralPath $CorePath)) {
+    [void][Windows.MessageBox]::Show('WinRTP-Core.ps1 was not found next to WinRTP-GUI.ps1. Copy the whole folder and try again.', 'WinRTP', 'OK', 'Error')
+    exit 1
+}
+. $CorePath
 
 $SettingsDir  = Join-Path $env:APPDATA 'WinRTP-GUI'
 $SettingsFile = Join-Path $SettingsDir 'settings.json'
@@ -84,7 +101,12 @@ $Str = @{
         Risky         = 'Risky'
         OpenBadge     = 'Opens'
         ConfirmTitle  = 'Are you sure?'
-        ConfirmMsg    = 'This action makes significant changes to your system. Creating a restore point first is recommended.'
+        UndoKept      = 'The earlier settings are written down. You can put them back from "Undo & activity".'
+        UndoPoint     = 'WinRTP cannot put this back by itself, but a restore point can.'
+        UndoNo        = 'This cannot be undone.'
+        UndoNone      = 'It does not change any setting for good.'
+        UndoSelf      = 'You can take it back with a tool in the same section.'
+        UndoApp       = 'You can remove what it installs in Settings > Apps.'
         Yes           = 'Continue'
         No            = 'Cancel'
         RestoreFirst  = 'Restore point first'
@@ -94,11 +116,54 @@ $Str = @{
         Started       = 'Started: {0}  -  follow the steps in the console window.'
         Opened        = 'Opened: {0}'
         Ready         = 'Ready  -  running as Administrator'
+        Preview       = 'Preview  -  tools are turned off'
+        PreviewOnly   = 'This is a preview. Start WinRTP normally to use its tools.'
+        AlreadyRuns   = '{0} is already running. Look for its console window.'
+        ResDone       = 'Done'
+        ResFailed     = 'Did not work'
+        ResCancelled  = 'Cancelled'
+        ResRestart    = 'Restart needed'
+        ResPartly     = 'Partly done'
+        ResSeen       = 'Nothing changed'
+        ResClosed     = 'Closed early'
+        ResultLine    = '{0}: {1}'
+        PointFailed   = 'The restore point was not made, so "{0}" was not started.'
+        SwitchOn      = 'On'
+        SwitchOff     = 'Off'
+        TurnedOn      = '{0}: turned on'
+        TurnedOff     = '{0}: turned off'
+        TweakFailed   = '{0} could not be changed: {1}'
+        AfterRestart  = 'Restart the PC to see the change.'
+        AfterSignout  = 'Sign out and in again to see the change.'
+        AfterExplorer = 'Sign out and in again, or run "Fix Taskbar, Search & Explorer", to see the change.'
+        WaitBusy      = 'A change is being written. Close the window in a moment.'
+        ActivityNav   = 'Undo & activity'
+        ActivitySub   = 'Put back what WinRTP changed, and see how each tool ended.'
+        ChangesTitle  = 'Changes you can put back'
+        ChangesEmpty  = 'Nothing to put back'
+        ChangesEmptySub = 'When a tool changes a Windows setting, it appears here with its earlier value.'
+        HistoryTitle  = 'Recent activity'
+        HistoryEmpty  = 'No tool has run yet'
+        HistoryEmptySub = 'Every tool you run from this window is listed here with its result.'
+        PutBack       = 'Put back'
+        PuttingBack   = 'Putting it back...'
+        PutBackName   = 'Put back: {0}'
+        PutBackPartly = '{0}: {1} put back, {2} left as they are now, {3} did not work'
+        PutBackNewer  = 'Put back the newer change first: {0}'
+        ItemsOne      = '1 setting'
+        ItemsMany     = '{0} settings'
+        Today         = 'Today'
+        Yesterday     = 'Yesterday'
+        Seconds       = '{0} s'
+        Minutes       = '{0} min'
+        Minimize      = 'Minimize'
+        Maximize      = 'Maximize'
+        Close         = 'Close'
         NoResults     = 'No tools match your search.'
         Results       = 'Search results'
         ResultsSub    = '{0} tools found for "{1}"'
-        ToolCount     = '{0} tools'
-        Missing       = 'WindowsRepairToolPro.bat was not found next to WinRTP-GUI.ps1.'
+        ToolCount     = '{0} tools'
+        Missing       = 'A file of WinRTP is missing. Copy the whole folder again, or use WinRTP.exe.'
         ContactNav    = 'Contact me'
         ContactTitle  = 'Contact the developer'
         ContactSub    = 'Questions, suggestions or work requests - reach me on any platform.'
@@ -122,7 +187,7 @@ $Str = @{
         DrvFailed     = 'Could not read the device list.'
         DrvAllGood    = 'Every device has a working driver'
         DrvAllGoodSub = 'Nothing is missing. You can still look for newer drivers with Smart install or the maker tools.'
-        DrvNeed       = '{0} device(s) need a driver'
+        DrvNeed       = 'Devices that need a driver: {0}'
         DrvNeedSub    = 'Click Smart install: it finds and installs the right driver for each part automatically.'
         DrvLaptop     = 'Laptop'
         DrvDesktop    = 'Desktop'
@@ -176,7 +241,12 @@ $Str = @{
         Risky         = 'حساس'
         OpenBadge     = 'فتح'
         ConfirmTitle  = 'هل أنت متأكد؟'
-        ConfirmMsg    = 'هذا الإجراء يُجري تغييرات مهمة على النظام. يُنصح بإنشاء نقطة استعادة أولًا.'
+        UndoKept      = 'تُحفظ الإعدادات السابقة، ويمكنك إرجاعها من صفحة «التراجع والنشاط».'
+        UndoPoint     = 'لا يستطيع WinRTP إرجاع هذا بنفسه، لكن نقطة الاستعادة تستطيع.'
+        UndoNo        = 'لا يمكن التراجع عن هذا الإجراء.'
+        UndoNone      = 'لا يغيّر أي إعداد بشكل دائم.'
+        UndoSelf      = 'يمكنك التراجع عنه بأداة من نفس القسم.'
+        UndoApp       = 'يمكنك إزالة ما يثبّته من الإعدادات ثم التطبيقات.'
         Yes           = 'متابعة'
         No            = 'إلغاء'
         RestoreFirst  = 'نقطة استعادة أولًا'
@@ -186,11 +256,54 @@ $Str = @{
         Started       = 'تم التشغيل: {0}  -  تابع الخطوات في نافذة الأوامر.'
         Opened        = 'تم الفتح: {0}'
         Ready         = 'جاهز  -  يعمل بصلاحيات المسؤول'
+        Preview       = 'معاينة  -  الأدوات متوقفة'
+        PreviewOnly   = 'هذه معاينة فقط. شغّل WinRTP بالطريقة العادية لاستخدام أدواته.'
+        AlreadyRuns   = '{0} تعمل بالفعل. ابحث عن نافذة الأوامر الخاصة بها.'
+        ResDone       = 'تم'
+        ResFailed     = 'لم ينجح'
+        ResCancelled  = 'أُلغي'
+        ResRestart    = 'يحتاج إعادة تشغيل'
+        ResPartly     = 'تم جزئيًا'
+        ResSeen       = 'لم يتغير شيء'
+        ResClosed     = 'أُغلق مبكرًا'
+        ResultLine    = '{0}: {1}'
+        PointFailed   = 'لم تُنشأ نقطة الاستعادة، لذلك لم يبدأ «{0}».'
+        SwitchOn      = 'مفعّل'
+        SwitchOff     = 'متوقف'
+        TurnedOn      = '{0}: تم التفعيل'
+        TurnedOff     = '{0}: تم الإيقاف'
+        TweakFailed   = 'تعذّر تغيير {0}: {1}'
+        AfterRestart  = 'أعد تشغيل الجهاز ليظهر التغيير.'
+        AfterSignout  = 'سجّل الخروج ثم الدخول ليظهر التغيير.'
+        AfterExplorer = 'سجّل الخروج ثم الدخول، أو شغّل «إصلاح شريط المهام والبحث»، ليظهر التغيير.'
+        WaitBusy      = 'يجري حفظ تغيير الآن. أغلق النافذة بعد لحظات.'
+        ActivityNav   = 'التراجع والنشاط'
+        ActivitySub   = 'أرجِع ما غيّره WinRTP، وشاهد نتيجة كل أداة.'
+        ChangesTitle  = 'تغييرات يمكنك إرجاعها'
+        ChangesEmpty  = 'لا يوجد ما يمكن إرجاعه'
+        ChangesEmptySub = 'عندما تغيّر أداة إعدادًا في ويندوز، يظهر هنا مع قيمته السابقة.'
+        HistoryTitle  = 'آخر النشاط'
+        HistoryEmpty  = 'لم تعمل أي أداة بعد'
+        HistoryEmptySub = 'كل أداة تشغّلها من هذه النافذة تظهر هنا مع نتيجتها.'
+        PutBack       = 'إرجاع'
+        PuttingBack   = 'جارِ الإرجاع...'
+        PutBackName   = 'إرجاع: {0}'
+        PutBackPartly = '{0}: أُرجع {1}، وبقي {2} كما هو الآن، ولم ينجح {3}'
+        PutBackNewer  = 'أرجِع التغيير الأحدث أولًا: {0}'
+        ItemsOne      = 'إعداد واحد'
+        ItemsMany     = 'عدد الإعدادات: {0}'
+        Today         = 'اليوم'
+        Yesterday     = 'أمس'
+        Seconds       = '{0} ث'
+        Minutes       = '{0} د'
+        Minimize      = 'تصغير'
+        Maximize      = 'تكبير'
+        Close         = 'إغلاق'
         NoResults     = 'لا توجد أدوات مطابقة للبحث.'
         Results       = 'نتائج البحث'
         ResultsSub    = 'تم العثور على {0} أداة لـ "{1}"'
-        ToolCount     = '{0} أداة'
-        Missing       = 'ملف WindowsRepairToolPro.bat غير موجود بجوار WinRTP-GUI.ps1.'
+        ToolCount     = 'عدد الأدوات: {0}'
+        Missing       = 'أحد ملفات WinRTP غير موجود. انسخ المجلد كاملًا مرة أخرى، أو استخدم WinRTP.exe.'
         ContactNav    = 'تواصل معي'
         ContactTitle  = 'تواصل مع المطور'
         ContactSub    = 'لأي استفسار أو اقتراح أو طلب عمل - تواصل معي على أي منصة.'
@@ -214,7 +327,7 @@ $Str = @{
         DrvFailed     = 'تعذّرت قراءة قائمة الأجهزة.'
         DrvAllGood    = 'كل القطع لها تعريفات تعمل'
         DrvAllGoodSub = 'لا يوجد تعريف ناقص. ويمكنك البحث عن تعريفات أحدث عبر التثبيت الذكي أو أدوات الشركة المصنعة.'
-        DrvNeed       = '{0} قطعة تحتاج إلى تعريف'
+        DrvNeed       = 'قطع تحتاج إلى تعريف: {0}'
         DrvNeedSub    = 'اضغط التثبيت الذكي: يبحث عن التعريف المناسب لكل قطعة ويثبته تلقائيًا.'
         DrvLaptop     = 'لابتوب'
         DrvDesktop    = 'كمبيوتر مكتبي'
@@ -283,83 +396,83 @@ function Add-Tool {
 }
 
 # --- Optimize OS ---
-Add-Tool optimize quick_optimize     0 'Smart Quick Repair & Cleanup'      'الإصلاح والتنظيف السريع الذكي'      'Runs DISM, SFC and junk cleanup in one go.'                        'يشغّل DISM و SFC وتنظيف المخلفات في خطوة واحدة.'
+Add-Tool optimize quick_optimize 0 'Smart Quick Repair & Cleanup' 'الإصلاح والتنظيف السريع' 'Checks and repairs Windows files, then lists junk files and asks before it removes them.' 'يفحص ملفات ويندوز ويصلحها، ثم يعرض المخلفات ويسألك قبل حذفها.'
 Add-Tool optimize dism               0 'DISM Health Check & Repair'        'فحص وإصلاح صورة ويندوز (DISM)'      'Scans the Windows image and repairs it only if needed.'            'يفحص صورة النظام ويصلحها فقط عند الحاجة.'
 Add-Tool optimize sfc                0 'SFC Check & Repair'                'فحص وإصلاح ملفات النظام (SFC)'      'Verifies protected system files and restores damaged ones.'        'يتحقق من ملفات النظام المحمية ويستبدل التالف منها.'
-Add-Tool optimize clean              0 'Clean Temp & Junk Files'           'تنظيف الملفات المؤقتة والمخلفات'    'Removes temporary files and leftovers to free space.'              'يحذف الملفات المؤقتة والمخلفات لتوفير مساحة.'
-Add-Tool optimize comp_cleanup       1 'Clean Component Store (WinSxS)'    'تنظيف مخزن المكونات WinSxS'         'Removes superseded Windows components to free disk space.'         'يحذف مكونات ويندوز القديمة لتوفير مساحة على القرص.'
+Add-Tool optimize clean 0 'Clean Temp & Junk Files' 'تنظيف الملفات المؤقتة والمخلفات' 'Shows how much each place holds and removes it only after you agree.' 'يعرض حجم كل مكان أولًا، ولا يحذف شيئًا إلا بعد موافقتك.'
+Add-Tool optimize comp_cleanup 1 'Clean Component Store (WinSxS)' 'تنظيف مخزن المكونات WinSxS' 'Removes old copies of Windows parts to free disk space.' 'يحذف النسخ القديمة من مكونات ويندوز لتوفير مساحة.'
 Add-Tool optimize clean_updates      2 'Remove Windows.old'                'حذف مجلد Windows.old'               'Deletes the previous Windows install. Rolling back will no longer be possible.' 'يحذف نسخة ويندوز السابقة، ولن يمكنك الرجوع إليها بعد ذلك.'
-Add-Tool optimize clean_dumps        0 'Clean Crash Dump Files'            'تنظيف ملفات Crash Dumps'            'Deletes memory dump files left by crashes.'                        'يحذف ملفات تفريغ الذاكرة الناتجة عن الأعطال.'
-Add-Tool optimize internet           0 'Optimize Internet & DNS'           'تحسين الإنترنت وإعادة ضبط DNS'      'Flushes DNS and resets Winsock and TCP/IP.'                        'يمسح كاش DNS ويعيد ضبط Winsock و TCP/IP.'
-Add-Tool optimize clean_events       1 'Clear Event Viewer Logs'           'مسح سجلات Event Viewer'             'Empties all Windows event logs.'                                   'يمسح جميع سجلات الأحداث في ويندوز.'
-Add-Tool optimize clean_delivery     0 'Clear Error Logs & Crash Reports'  'مسح سجلات الأخطاء وتقارير الأعطال'  'Cleans error reports and the Delivery Optimization cache.'         'ينظف تقارير الأخطاء وكاش Delivery Optimization.'
-Add-Tool optimize clear_gpu_cache    0 'Clear GPU Cache (NVIDIA & AMD)'    'مسح كاش كارت الشاشة (NVIDIA و AMD)' 'Clears shader caches of NVIDIA and AMD drivers.'                   'يمسح كاش الـ Shaders لتعريفات NVIDIA و AMD.'
-Add-Tool optimize rammap_optimizer   1 'Deep RAM Optimizer (RAMMap)'       'تحسين الذاكرة عبر RAMMap'           'Frees cached memory using Microsoft Sysinternals RAMMap.'          'يحرر الذاكرة المخزنة باستخدام أداة RAMMap من Microsoft.'
+Add-Tool optimize clean_dumps 0 'Clean Crash Dump Files' 'تنظيف ملفات الأعطال (Crash Dumps)' 'Lists the memory files left by crashes and asks before it removes them.' 'يعرض ملفات الذاكرة التي تركتها الأعطال ويسألك قبل حذفها.'
+Add-Tool optimize internet 1 'Fix the Internet Connection' 'إصلاح الاتصال بالإنترنت' 'Clears the DNS cache and renews the address. A deep reset is optional.' 'يمسح كاش DNS ويجدد العنوان، وإعادة الضبط العميقة اختيارية.'
+Add-Tool optimize clean_events 1 'Clear Event Viewer Logs' 'مسح سجلات Event Viewer' 'Empties the event logs. A copy of the main ones is kept.' 'يفرّغ سجلات الأحداث مع حفظ نسخة من السجلات الأساسية.'
+Add-Tool optimize clean_delivery 0 'Clear Delivery Optimization Cache' 'مسح كاش مشاركة التحديثات' 'Removes copies of updates that Windows keeps to share with other PCs.' 'يحذف نسخ التحديثات التي يحتفظ بها ويندوز لمشاركتها مع أجهزة أخرى.'
+Add-Tool optimize clear_gpu_cache 0 'Clear GPU Cache (NVIDIA & AMD)' 'مسح كاش كارت الشاشة' 'Can fix flicker or stutter after a driver update. Games build it again.' 'قد يحل الوميض أو التقطيع بعد تحديث التعريف، وتبنيه الألعاب من جديد.'
+Add-Tool optimize rammap_optimizer 1 'Free Memory (RAMMap)' 'تحرير الذاكرة (RAMMap)' 'Empties cached memory with Microsoft RAMMap when a heavy program runs out of it.' 'يفرّغ الذاكرة المخزنة بأداة RAMMap من مايكروسوفت عندما لا تكفي لبرنامج ثقيل.'
 
 # --- Disk Tools ---
 Add-Tool disk defrag                 0 'Smart Disk Optimization'           'تحسين الأقراص الذكي'                'Runs Defrag on HDDs and TRIM on SSDs automatically.'               'يشغّل Defrag للهارد و TRIM للـ SSD تلقائيًا.'
 Add-Tool disk smart_check            0 'Disk Health (S.M.A.R.T)'           'فحص صحة الأقراص S.M.A.R.T'          'Shows the health status reported by your drives.'                  'يعرض الحالة الصحية التي تبلغ عنها الأقراص.'
 Add-Tool disk disk_info              0 'Disk Storage Information'          'معلومات وحدات التخزين'              'Detailed information about connected storage devices.'             'معلومات تفصيلية عن وحدات التخزين المتصلة.'
 Add-Tool disk disk_speed             0 'Disk Speed Test'                   'اختبار سرعة القرص'                  'Benchmarks read and write speed of a drive.'                       'يقيس سرعة القراءة والكتابة للقرص.'
-Add-Tool disk chkdsk                 1 'Schedule CHKDSK Scan'              'جدولة فحص CHKDSK'                   'Checks a drive for file system errors (may need a restart).'       'يفحص القرص بحثًا عن أخطاء نظام الملفات (قد يحتاج إعادة تشغيل).'
-Add-Tool disk cancelchk              0 'Cancel Scheduled CHKDSK'           'إلغاء فحص CHKDSK المجدول'           'Removes a pending boot-time disk check.'                           'يلغي فحص القرص المجدول عند الإقلاع.'
-Add-Tool disk usb_rescue             1 'USB Virus Rescue'                  'إنقاذ الفلاشة من الفيروسات'         'Unhides files hidden by USB shortcut viruses.'                     'يُظهر الملفات التي أخفتها فيروسات الفلاشات.'
-Add-Tool disk write_protect_fix      2 'USB Write Protection Fixer'        'إصلاح حماية الكتابة للفلاشة'        'Removes write protection from a USB drive. Pick the right drive!'  'يزيل حماية الكتابة من الفلاشة. تأكد من اختيار القرص الصحيح!'
-Add-Tool disk secure_wipe            2 'Secure Wipe Free Space'            'المسح الآمن للمساحة الفارغة'        'Overwrites free space so deleted files cannot be recovered. Slow.' 'يكتب فوق المساحة الفارغة لمنع استرجاع الملفات المحذوفة. يستغرق وقتًا.'
+Add-Tool disk chkdsk 1 'Check a Drive for Errors (CHKDSK)' 'فحص القرص من الأخطاء (CHKDSK)' 'Looks for file system errors, and repairs them if you choose to.' 'يبحث عن أخطاء نظام الملفات، ويصلحها إذا اخترت ذلك.'
+Add-Tool disk cancelchk 0 'Cancel a Planned Drive Check' 'إلغاء فحص القرص المجدول' 'Cancels a check that waits for the next start.' 'يلغي الفحص الذي ينتظر الإقلاع التالي.'
+Add-Tool disk usb_rescue             1 'USB Virus Rescue'                  'إنقاذ الفلاشة من الفيروسات'         'Shows files again that a USB virus has hidden.'                     'يُظهر الملفات التي أخفتها فيروسات الفلاشات.'
+Add-Tool disk write_protect_fix 2 'USB Write Protection Fixer' 'إزالة حماية الكتابة من الفلاشة' 'Lets you copy to a USB drive that says it is write-protected.' 'تتيح لك النسخ إلى فلاشة تقول إنها محمية ضد الكتابة.'
+Add-Tool disk secure_wipe 2 'Overwrite Free Space' 'المسح الآمن للمساحة الفارغة' 'Overwrites free space so deleted files cannot be recovered. Slow.' 'يكتب فوق المساحة الفارغة لمنع استرجاع الملفات المحذوفة. يستغرق وقتًا.'
 
 # --- Advanced Tools ---
-Add-Tool advanced ultimate_perf          0 'Enable Ultimate Performance'   'تفعيل وضع الأداء الفائق'            'Activates the Ultimate Performance power plan.'                    'يفعّل خطة الطاقة Ultimate Performance.'
+Add-Tool advanced ultimate_perf 0 'Ultimate Performance Plan' 'خطة الأداء الفائق' 'Turns the Ultimate Performance power plan on or off. It uses more battery.' 'يشغّل خطة الطاقة Ultimate Performance أو يوقفها. تستهلك البطارية أكثر.'
 Add-Tool advanced restore_balanced       0 'Restore Balanced Power Plan'   'استعادة خطة الطاقة المتوازنة'       'Switches back to the default Balanced plan.'                       'يعيد خطة الطاقة الافتراضية Balanced.'
-Add-Tool advanced shutdown               0 'Schedule Auto Shutdown'        'جدولة إيقاف التشغيل'                'Turns the PC off after the time you choose.'                       'يطفئ الجهاز بعد المدة التي تحددها.'
+Add-Tool advanced shutdown 1 'Schedule Auto Shutdown' 'جدولة إيقاف التشغيل' 'Turns the PC off after the number of minutes you type.' 'يطفئ الجهاز بعد عدد الدقائق الذي تكتبه.'
 Add-Tool advanced cancelshutdown         0 'Cancel Auto Shutdown'          'إلغاء إيقاف التشغيل المجدول'        'Cancels a scheduled shutdown.'                                     'يلغي إيقاف التشغيل المجدول.'
 Add-Tool advanced change_dns             1 'Change DNS'                    'تغيير DNS'                          'Cloudflare, Google, Quad9, AdGuard or back to automatic.'          'Cloudflare أو Google أو Quad9 أو AdGuard أو الوضع التلقائي.'
 Add-Tool advanced wifi_pwd               0 'Show Wi-Fi Passwords'          'عرض كلمات مرور الواي فاي'           'Lists saved Wi-Fi networks and their passwords.'                   'يعرض شبكات الواي فاي المحفوظة وكلمات مرورها.'
 Add-Tool advanced clean_gamers_cache     0 'Clean Gamers Cache'            'تنظيف كاش منصات الألعاب'            'Clears caches of Steam, EA and other launchers.'                   'يمسح كاش Steam و EA ومنصات الألعاب الأخرى.'
-Add-Tool advanced extract_oem_key        0 'Extract OEM Windows Key'       'استخراج مفتاح ويندوز الأصلي'        'Reads the Windows key stored in your BIOS/UEFI.'                   'يقرأ مفتاح ويندوز المخزن في BIOS/UEFI.'
-Add-Tool advanced bsod_analyzer          0 'BSOD Log Analyzer'             'تحليل الشاشة الزرقاء'               'Looks through crash logs to explain blue screens.'                 'يحلل سجلات الأعطال لمعرفة سبب الشاشة الزرقاء.'
-Add-Tool advanced context_menu_mgr       1 'Context Menu Manager'          'إدارة قائمة الزر الأيمن'            'Add or remove Take Ownership in the right-click menu.'             'إضافة أو إزالة خيار Take Ownership من قائمة الزر الأيمن.'
+Add-Tool advanced extract_oem_key 0 'Windows Key in the BIOS' 'مفتاح ويندوز المخزن في BIOS' 'Reads the Windows key that the maker stored in the BIOS.' 'يقرأ مفتاح ويندوز الذي خزّنته الشركة المصنعة في BIOS.'
+Add-Tool advanced bsod_analyzer 0 'Blue Screen History' 'سجل الشاشة الزرقاء' 'Lists the last blue screens with their code and usual cause.' 'يعرض آخر الشاشات الزرقاء مع رمز كل منها وسببها المعتاد.'
+Add-Tool advanced context_menu_mgr 1 'Take Ownership in Right-Click Menu' 'أمر Take Ownership للزر الأيمن' 'Adds or removes the Take Ownership command.' 'يضيف أمر Take Ownership أو يزيله.'
 Add-Tool advanced menu_firewall_manager  1 'Block App Internet Access'     'منع برنامج من الإنترنت'             'Block or unblock a program with Windows Firewall.'                 'حظر أو إلغاء حظر برنامج عبر الجدار الناري.'
-Add-Tool advanced full_system_backup     1 'Full System Backup'            'نسخة احتياطية كاملة للنظام'         'Backup options for Windows, apps and drivers.'                     'خيارات النسخ الاحتياطي لويندوز والبرامج والتعريفات.'
+Add-Tool advanced full_system_backup 1 'Full Windows Backup' 'نسخة احتياطية كاملة لويندوز' 'Copies Windows, programs and drivers to a second drive.' 'ينسخ ويندوز والبرامج والتعريفات إلى قرص ثانٍ.'
 Add-Tool advanced enable_updates         0 'Enable Windows Update'         'تشغيل تحديثات ويندوز'               'Turns Windows Update services back on.'                            'يعيد تشغيل خدمات تحديث ويندوز.'
 Add-Tool advanced disable_updates        2 'Disable Windows Update'        'إيقاف تحديثات ويندوز'               'Stops Windows Update. Your PC will miss security fixes.'           'يوقف تحديثات ويندوز، ولن تصلك تحديثات الأمان.'
-Add-Tool advanced debloat                2 'Debloat Windows'               'إزالة التطبيقات غير الضرورية'       'Removes preinstalled junk apps.'                                   'يحذف التطبيقات المثبتة مسبقًا غير الضرورية.'
+Add-Tool advanced debloat 2 'Remove Built-in Apps' 'إزالة التطبيقات المدمجة' 'Lists the extra apps that came with Windows and removes the ones you pick.' 'يعرض التطبيقات الإضافية التي جاءت مع ويندوز ويزيل ما تختاره منها.'
 Add-Tool advanced bios                   2 'Restart to BIOS/UEFI'          'إعادة التشغيل إلى BIOS'             'Restarts the PC straight into firmware settings.'                  'يعيد تشغيل الجهاز مباشرة إلى إعدادات BIOS/UEFI.'
-Add-Tool advanced safemode               2 'Restart to Safe Mode'          'إعادة التشغيل في الوضع الآمن'       'Sets Safe Mode boot and restarts the PC.'                          'يضبط الإقلاع في الوضع الآمن ويعيد تشغيل الجهاز.'
-Add-Tool advanced normalmode             1 'Back to Normal Boot'           'العودة للإقلاع الطبيعي'             'Leaves Safe Mode and restarts normally.'                           'يخرج من الوضع الآمن ويعيد التشغيل بشكل طبيعي.'
+Add-Tool advanced safemode 2 'Restart to Safe Mode' 'إعادة التشغيل في الوضع الآمن' 'Restarts into Safe Mode once. The restart after that is a normal one.' 'يعيد التشغيل في الوضع الآمن مرة واحدة، وما بعدها إقلاع عادي.'
+Add-Tool advanced normalmode 1 'Back to Normal Boot' 'العودة للإقلاع الطبيعي' 'Turns Safe Mode off if the PC keeps starting in it.' 'يلغي الوضع الآمن إذا ظل الجهاز يُقلع فيه.'
 
 # --- Repair OS ---
-Add-Tool repair winupdate             1 'Deep Repair Windows Update'        'إصلاح عميق لتحديثات ويندوز'         'Resets update services and caches.'                                'يعيد ضبط خدمات وكاش التحديثات.'
+Add-Tool repair winupdate 1 'Repair Windows Update' 'إصلاح تحديثات ويندوز' 'Clears the update cache and starts its services again.' 'يمسح كاش التحديثات ويعيد تشغيل خدماتها.'
 Add-Tool repair store_apps            1 'Repair Store & Default Apps'       'إصلاح المتجر والتطبيقات الافتراضية' 'Resets the Microsoft Store and re-registers built-in apps.'       'يعيد ضبط المتجر وتسجيل التطبيقات المدمجة.'
-Add-Tool repair icons_thumbs          0 'Rebuild Icons & Thumbnails'        'إعادة بناء الأيقونات والصور المصغرة' 'Fixes broken or blank icons and thumbnails.'                     'يصلح الأيقونات والصور المصغرة التالفة أو الفارغة.'
-Add-Tool repair taskbar_search        0 'Fix Taskbar, Search & Explorer'    'إصلاح شريط المهام والبحث'           'Restarts Explorer and repairs search and taskbar.'                 'يعيد تشغيل المستكشف ويصلح البحث وشريط المهام.'
+Add-Tool repair icons_thumbs 1 'Rebuild Icons & Thumbnails' 'إعادة بناء الأيقونات والصور المصغرة' 'Fixes broken or blank icons and thumbnails.' 'يصلح الأيقونات والصور المصغرة التالفة أو الفارغة.'
+Add-Tool repair taskbar_search 1 'Fix Taskbar, Search & Explorer' 'إصلاح شريط المهام والبحث' 'Restarts Explorer and registers its parts again.' 'يعيد تشغيل المستكشف ويسجل مكوناته من جديد.'
 Add-Tool repair fix_audio             0 'Fix Audio Services'                'إصلاح خدمات الصوت'                  'Restarts the Windows audio services.'                              'يعيد تشغيل خدمات الصوت في ويندوز.'
 Add-Tool repair fix_bluetooth         0 'Fix Bluetooth Services'            'إصلاح خدمات البلوتوث'               'Restarts the Bluetooth support services.'                          'يعيد تشغيل خدمات البلوتوث.'
-Add-Tool repair fix_printer           0 'Fix Printer & Spooler'             'إصلاح الطابعة وخدمة Spooler'        'Clears stuck print jobs and restarts the spooler.'                 'يمسح أوامر الطباعة العالقة ويعيد تشغيل Spooler.'
-Add-Tool repair restart_services      0 'Restart Core Services'             'إعادة تشغيل الخدمات الأساسية'       'Restarts essential Windows services.'                              'يعيد تشغيل خدمات ويندوز الأساسية.'
+Add-Tool repair fix_printer 1 'Fix Printer & Spooler' 'إصلاح الطابعة وخدمة الطباعة' 'Clears stuck print jobs and restarts the print service.' 'يمسح أوامر الطباعة العالقة ويعيد تشغيل خدمة الطباعة.'
+Add-Tool repair restart_services 1 'Restart Core Services' 'إعادة تشغيل الخدمات الأساسية' 'Restarts the update, download and certificate services.' 'يعيد تشغيل خدمات التحديث والتنزيل والشهادات.'
 Add-Tool repair services_diagnostic   0 'Windows Services Diagnostic'       'تشخيص خدمات ويندوز'                 'Checks the state of important services.'                           'يفحص حالة الخدمات المهمة.'
 
 # --- Security & Privacy ---
 Add-Tool security quickscan              0 'Quick Virus Scan'               'فحص سريع للفيروسات'                 'Microsoft Defender quick scan.'                                    'فحص سريع باستخدام Microsoft Defender.'
 Add-Tool security fullscan               0 'Full Virus Scan'                'فحص كامل للفيروسات'                 'Scans every file on the PC. Takes a while.'                        'يفحص كل الملفات على الجهاز. يستغرق وقتًا.'
-Add-Tool security offlinescan            2 'Offline Scan (restart)'         'فحص بدون اتصال (إعادة تشغيل)'       'Restarts the PC to hunt rootkits and trojans.'                     'يعيد تشغيل الجهاز للبحث عن Rootkits وأحصنة طروادة.'
-Add-Tool security fix_defender           1 'Deep Repair Windows Defender'   'إصلاح عميق لـ Windows Defender'     'Removes policy blocks and repairs Defender.'                       'يزيل القيود ويصلح Windows Defender.'
+Add-Tool security offlinescan 2 'Offline Scan (restart)' 'فحص قبل بدء ويندوز (إعادة تشغيل)' 'Scans before Windows starts, where hidden malware cannot protect itself.' 'يفحص قبل بدء ويندوز، حيث لا تستطيع البرامج الضارة المخفية حماية نفسها.'
+Add-Tool security fix_defender 1 'Repair Windows Defender' 'إصلاح Windows Defender' 'Removes rules that switch Defender off, then starts and updates it.' 'يزيل القواعد التي توقف Defender ثم يشغّله ويحدّثه.'
 Add-Tool security clear_defender_history 1 'Clear Defender History'         'مسح سجل Defender'                   'Clears the protection history list.'                               'يمسح سجل الحماية.'
-Add-Tool security reset_hosts            1 'Reset Hosts File'               'إعادة ضبط ملف Hosts'                'Restores the default hosts file to fix network issues.'            'يعيد ملف Hosts الافتراضي لحل مشاكل الشبكة.'
-Add-Tool security firewall_reset         2 'Reset Windows Firewall'         'إعادة ضبط الجدار الناري'            'Restores default firewall rules. Custom rules are lost.'           'يعيد قواعد الجدار الناري الافتراضية وتُحذف القواعد المخصصة.'
+Add-Tool security reset_hosts 1 'Reset Hosts File' 'إعادة ضبط ملف Hosts' 'Removes entries that block or redirect websites. The file is saved first.' 'يزيل الإدخالات التي تحجب المواقع أو تحوّلها، مع حفظ الملف أولًا.'
+Add-Tool security firewall_reset 2 'Reset Windows Firewall' 'إعادة ضبط الجدار الناري' 'Puts the Windows rules back. Your own rules are saved first.' 'يعيد قواعد ويندوز الأصلية، وتُحفظ قواعدك أولًا.'
 Add-Tool security disable_telemetry      1 'Disable Telemetry'              'إيقاف التتبع (Telemetry)'           'Reduces data sent to Microsoft.'                                   'يقلل البيانات المرسلة إلى Microsoft.'
-Add-Tool security enable_telemetry       0 'Enable Telemetry'               'تشغيل التتبع (Telemetry)'           'Restores default telemetry settings.'                              'يعيد إعدادات التتبع الافتراضية.'
+Add-Tool security enable_telemetry 0 'Put Telemetry Settings Back' 'إرجاع إعدادات التتبع' 'Gives diagnostic data its earlier settings back.' 'يعيد إعدادات بيانات التشخيص كما كانت.'
 
 # --- Drivers ---
-Add-Tool drivers driver_smart_install        1 'Smart Driver Install'           'التثبيت الذكي للتعريفات'      'Finds every part without a driver and installs the right one automatically.' 'يكتشف القطع التي ليس لها تعريف ويثبت التعريف المناسب تلقائيًا.'
-Add-Tool drivers driver_oem_full             1 'Official Drivers for This Laptop' 'التعريفات الرسمية للابتوب' 'Downloads and installs every official driver for your model: Dell, HP, Lenovo, Surface, Acer, Toshiba and more.' 'يحمّل ويثبت كل التعريفات الرسمية لموديل جهازك: Dell و HP و Lenovo و Surface و Acer و Toshiba وغيرها.'
+Add-Tool drivers driver_smart_install 1 'Smart Driver Install' 'التثبيت الذكي للتعريفات' 'Finds parts without a driver and looks for the right one in official sources.' 'يكتشف القطع التي ليس لها تعريف ويبحث عن المناسب لها في المصادر الرسمية.'
+Add-Tool drivers driver_oem_full 1 'Official Drivers for This Laptop' 'التعريفات الرسمية للابتوب' 'Uses the official tool of Dell, HP, Lenovo or Surface. For other makers it opens their page.' 'يستخدم الأداة الرسمية من Dell أو HP أو Lenovo أو Surface، ويفتح الصفحة الرسمية للشركات الأخرى.'
 Add-Tool drivers driver_scan                 0 'Scan for Missing Drivers'       'فحص القطع الناقصة تعريف'      'Lists devices with a missing or faulty driver and their Hardware IDs.'      'يعرض القطع التي ينقصها تعريف أو بها مشكلة مع الـ Hardware ID.'
-Add-Tool drivers driver_vendor_tools         0 'Manufacturer Driver Tools'      'أدوات الشركة المصنعة'         'Detects Dell, HP, Lenovo, ASUS, Acer, MSI, Intel... and installs their official updater.' 'يتعرف على Dell و HP و Lenovo و ASUS و Acer و MSI و Intel ويثبت أداة التعريفات الرسمية.'
+Add-Tool drivers driver_vendor_tools 1 'Manufacturer Driver Tools' 'أدوات الشركة المصنعة' 'Finds the maker of this PC and offers its official update tool.' 'يتعرف على الشركة المصنعة ويعرض أداة التحديث الرسمية الخاصة بها.'
 Add-Tool drivers driver_from_folder          1 'Install Drivers from USB Folder' 'تثبيت التعريفات من الفلاشة'  'Offline: installs only the drivers that match your devices from a folder.' 'بدون إنترنت: يثبت من فولدر التعريفات المطابقة لقطع جهازك فقط.'
 Add-Tool drivers driver_surface              1 'Surface Driver & Firmware Pack' 'حزمة تعريفات Surface'      'Detects the Surface model and installs Microsoft''s official .msi made for it and your Windows build.' 'يتعرف على موديل Surface ويثبت ملف التعريفات الرسمي (.msi) الخاص به وبإصدار ويندوز.'
 Add-Tool drivers driver_updater              1 'Windows Update Drivers'         'تعريفات Windows Update'       'Finds and installs drivers from Microsoft Windows Update.'   'يبحث عن التعريفات في Windows Update من مايكروسوفت ويثبتها.'
 Add-Tool drivers backup_drivers              0 'Backup All Drivers'             'نسخ احتياطي لكل التعريفات'    'Exports every installed driver to a folder.'                 'يصدّر كل التعريفات المثبتة إلى مجلد.'
 Add-Tool drivers restore_drivers             1 'Restore Drivers from Backup'    'استعادة التعريفات'            'Installs drivers from a previous backup.'                    'يثبت التعريفات من نسخة احتياطية سابقة.'
-Add-Tool drivers drivers_uninstaller_wizard  2 'Uninstall a Driver'             'إزالة تعريف معين'             'Removes a specific third-party driver.'                      'يزيل تعريفًا محددًا من الجهاز.'
+Add-Tool drivers drivers_uninstaller_wizard 2 'Uninstall a Driver' 'إزالة تعريف معين' 'Removes the third-party driver you pick. A copy is saved first.' 'يزيل التعريف الذي تختاره بعد حفظ نسخة منه.'
 
 # --- Laptop Test (opens the WinRTP-LaptopTest.ps1 window) ---
 $hwTests = @(
@@ -383,7 +496,7 @@ foreach ($h in $hwTests) {
 }
 
 # --- Technician Tools (WinRTP-Tools.ps1) ---
-Add-Tool techtools health_report   0 'PC Health Report'                'تقرير صحة الجهاز'                  'One page with a score: license, drives, battery, antivirus, drivers, crashes, updates. Saved to the Desktop.' 'صفحة واحدة بتقييم: الترخيص والهارد والبطارية والحماية والتعريفات والأعطال والتحديثات، وتُحفظ على سطح المكتب.'
+Add-Tool techtools health_report   0 'PC Health Report'                'تقرير صحة الجهاز'                  'Scores drives, battery, antivirus, drivers, crashes and updates. Saved to the Desktop.' 'يقيّم الأقراص والبطارية والحماية والتعريفات والأعطال، ويحفظ التقرير على سطح المكتب.'
 Add-Tool techtools startup_manager 0 'Startup Manager'                 'إدارة برامج بدء التشغيل'           'Lists programs that start with Windows and turns them on or off.' 'يعرض البرامج التي تعمل مع بدء ويندوز ويوقفها أو يشغلها.'
 Add-Tool techtools speed_test      0 'Internet Speed & Connection Test' 'اختبار سرعة واتصال الإنترنت'       'Ping, packet loss, jitter, DNS time and download speed.' 'زمن الاستجابة وفقد البيانات وسرعة DNS وسرعة التحميل.'
 Add-Tool techtools network_info    0 'Network Information'             'معلومات الشبكة'                    'IP, router, DNS, MAC address, Wi-Fi details and public IP.' 'عنوان IP والراوتر و DNS وعنوان MAC وتفاصيل الواي فاي و IP الخارجي.'
@@ -399,7 +512,7 @@ Add-Tool apps install_core_runtimes   0 'Install Core Runtimes'      'تثبيت
 Add-Tool apps install_all_apps        0 'Apps Bundle (pick from a list)' 'حزمة البرامج (اختر من قائمة)' 'Pick from 44 popular programs and install them in one go.' 'اختر من 44 برنامجًا شهيرًا وثبتها دفعة واحدة.'  -Sec manage
 Add-Tool apps backup_apps_list        0 'Backup Apps List'           'نسخ قائمة البرامج احتياطيًا'    'Exports your installed apps list with Winget.'            'يصدّر قائمة البرامج المثبتة عبر Winget.'           -Sec manage
 Add-Tool apps restore_apps_list       1 'Restore Apps from Backup'   'استعادة البرامج من النسخة'      'Reinstalls apps from a Winget export file.'               'يعيد تثبيت البرامج من ملف Winget المصدّر.'         -Sec manage
-Add-Tool apps apps_uninstaller_wizard 2 'Uninstall Programs'         'إزالة البرامج'                  'Silently removes the programs you select.'                'يحذف البرامج التي تختارها بصمت.'                   -Sec manage
+Add-Tool apps apps_uninstaller_wizard 2 'Uninstall Programs' 'إزالة البرامج' 'Lists the installed programs and removes the one you type.' 'يعرض البرامج المثبتة ويزيل البرنامج الذي تكتبه.' -Sec manage
 $quickApps = @(
     @('Google Chrome','Google.Chrome'), @('Mozilla Firefox','Mozilla.Firefox'), @('Brave Browser','XP8C9QZMS2PC1T'),
     @('Internet Download Manager','Tonec.InternetDownloadManager'), @('Discord','Discord.Discord'), @('Zoom','Zoom.Zoom'),
@@ -434,34 +547,34 @@ foreach ($m in $mt) {
 
 # --- Users ---
 Add-Tool users user_info             0 'View User Details'               'عرض تفاصيل المستخدمين'         'Shows all local accounts and their details.'      'يعرض كل الحسابات المحلية وتفاصيلها.'
-Add-Tool users add_user              0 'Add New User'                    'إضافة مستخدم جديد'             'Creates a new local account.'                     'ينشئ حسابًا محليًا جديدًا.'
+Add-Tool users add_user 1 'Add New User' 'إضافة مستخدم جديد' 'Creates a new local account.' 'ينشئ حسابًا محليًا جديدًا.'
 Add-Tool users change_password       1 'Change Password'                 'تغيير كلمة المرور'             'Sets a new password for an account.'              'يضبط كلمة مرور جديدة لحساب.'
 Add-Tool users rename_user           1 'Rename User'                     'تغيير اسم مستخدم'              'Changes the username of an account.'              'يغيّر اسم المستخدم لحساب.'
 Add-Tool users grant_admin           1 'Grant Administrator'             'منح صلاحيات المسؤول'           'Promotes an account to administrator.'            'يرقّي الحساب إلى مسؤول.'
 Add-Tool users revoke_admin          1 'Revoke Administrator'            'سحب صلاحيات المسؤول'           'Demotes an account to standard user.'             'يحوّل الحساب إلى مستخدم عادي.'
 Add-Tool users hide_account          1 'Hide Account from Login'         'إخفاء حساب من شاشة الدخول'     'Hides an account from the sign-in screen.'        'يخفي الحساب من شاشة تسجيل الدخول.'
 Add-Tool users unhide_account        0 'Show Hidden Account'             'إظهار حساب مخفي'               'Shows a hidden account on the sign-in screen.'    'يُظهر الحساب المخفي على شاشة الدخول.'
-Add-Tool users toggle_user_status    1 'Freeze / Unfreeze Account'       'تجميد / إلغاء تجميد حساب'      'Disables or re-enables an account.'               'يعطّل الحساب أو يعيد تفعيله.'
+Add-Tool users toggle_user_status 1 'Turn an Account Off / On' 'إيقاف حساب أو تشغيله' 'Nobody can sign in with an account that is off.' 'لا يستطيع أحد الدخول بحساب متوقف.'
 Add-Tool users toggle_builtin_admin  1 'Built-in Administrator'          'حساب المسؤول المدمج'           'Enables or disables the hidden Administrator.'    'يفعّل أو يعطّل حساب Administrator المخفي.'
 Add-Tool users delete_user           2 'Delete User'                     'حذف مستخدم'                    'Permanently removes a local account.'             'يحذف الحساب المحلي نهائيًا.'
 
 # --- Tweaks ---
-Add-Tool tweaks tweak_menu_delay   0 'Reduce Menu Delay'              'تسريع ظهور القوائم'               'Makes menus open instantly.'                          'يجعل القوائم تظهر فورًا.'
+Add-Tool tweaks tweak_menu_delay 0 'Reduce Menu Delay' 'تسريع ظهور القوائم' 'Menus open with almost no wait.' 'تفتح القوائم دون انتظار تقريبًا.'
 Add-Tool tweaks tweak_win11_menu   0 'Classic Right-Click Menu'       'قائمة الزر الأيمن الكلاسيكية'     'Restores the full context menu on Windows 11.'       'يعيد قائمة الزر الأيمن الكاملة في ويندوز 11.'
-Add-Tool tweaks tweak_lock_screen  0 'Disable Lock Screen'            'إلغاء شاشة القفل'                 'Boots straight to the password screen.'              'ينتقل مباشرة إلى شاشة كلمة المرور.'
-Add-Tool tweaks tweak_visuals      0 'Best Performance Visuals'       'إيقاف المؤثرات المرئية'           'Turns off animations for a snappier PC.'             'يوقف الحركات لجعل الجهاز أسرع.'
-Add-Tool tweaks tweak_stickykeys   0 'Disable Sticky Keys'            'إيقاف Sticky Keys'                'No more popups while gaming.'                         'لا مزيد من النوافذ المنبثقة أثناء اللعب.'
-Add-Tool tweaks tweak_network      0 'Disable Network Throttling'     'إيقاف تقييد الشبكة'               'Can lower ping in online games.'                      'قد يقلل الـ Ping في الألعاب الأونلاين.'
-Add-Tool tweaks tweak_bing         0 'Disable Bing in Start'          'إيقاف بحث Bing في قائمة ابدأ'     'Faster, local-only Start menu search.'                'بحث أسرع ومحلي فقط في قائمة ابدأ.'
-Add-Tool tweaks tweak_gamedvr      0 'Disable Game DVR / Game Bar'    'إيقاف Game DVR و Game Bar'        'Can fix stuttering in games.'                         'قد يحل مشكلة التقطيع في الألعاب.'
-Add-Tool tweaks tweak_mouse        0 'Disable Mouse Acceleration'     'إيقاف تسارع الماوس'               'Raw, consistent aim for gamers.'                      'تصويب ثابت ودقيق للاعبين.'
-Add-Tool tweaks tweak_power        0 'Ultimate Performance Plan'      'خطة الطاقة القصوى'                'Enables the maximum performance power plan.'          'يفعّل خطة الطاقة للأداء الأقصى.'
-Add-Tool tweaks tweak_p2p          0 'Disable P2P Updates'            'إيقاف تحديثات P2P'                'Saves bandwidth used to share updates.'               'يوفر استهلاك الإنترنت في مشاركة التحديثات.'
-Add-Tool tweaks tweak_sysmain      1 'Disable SysMain'                'إيقاف SysMain'                    'Can fix 100% disk usage on HDDs.'                     'قد يحل مشكلة استهلاك القرص 100% على الهارد.'
+Add-Tool tweaks tweak_lock_screen 0 'Skip the Lock Screen' 'تخطي شاشة القفل' 'Goes straight to the password. The PC still locks.' 'ينتقل مباشرة إلى كلمة المرور، ويظل الجهاز يُقفل كالمعتاد.'
+Add-Tool tweaks tweak_visuals 0 'Fewer Visual Effects' 'تقليل المؤثرات المرئية' 'Turns off animations and shadows. Useful on a slow PC.' 'يوقف الحركات والظلال. مفيد للأجهزة البطيئة.'
+Add-Tool tweaks tweak_stickykeys 0 'Disable Sticky Keys Shortcut' 'إيقاف اختصار Sticky Keys' 'Pressing Shift five times no longer opens a question.' 'لن يظهر سؤال عند الضغط على Shift خمس مرات.'
+Add-Tool tweaks tweak_network 0 'Disable Network Throttling' 'إيقاف تقييد الشبكة' 'Lifts the limit Windows sets on network traffic while media plays.' 'يرفع الحد الذي يضعه ويندوز على الشبكة أثناء تشغيل الوسائط.'
+Add-Tool tweaks tweak_bing 0 'No Web Results in Start' 'إيقاف نتائج الويب في قائمة ابدأ' 'Start searches this PC only.' 'تبحث قائمة ابدأ في هذا الجهاز فقط.'
+Add-Tool tweaks tweak_gamedvr 0 'Disable Game DVR / Game Bar' 'إيقاف Game DVR و Game Bar' 'Stops game recording in the background.' 'يوقف تسجيل الألعاب في الخلفية.'
+Add-Tool tweaks tweak_mouse 0 'Disable Mouse Acceleration' 'إيقاف تسارع الماوس' 'The pointer moves the same distance at any speed.' 'يتحرك المؤشر المسافة نفسها مهما كانت السرعة.'
+Add-Tool tweaks tweak_power 0 'Ultimate Performance Plan' 'خطة الطاقة القصوى' 'Turns on the maximum performance power plan. It uses more battery.' 'يشغّل خطة الطاقة للأداء الأقصى. تستهلك البطارية أكثر.'
+Add-Tool tweaks tweak_p2p 0 'Do Not Share Updates' 'إيقاف مشاركة التحديثات' 'Windows no longer sends updates to other PCs over your connection.' 'لن يرسل ويندوز التحديثات إلى أجهزة أخرى عبر اتصالك.'
+Add-Tool tweaks tweak_sysmain 1 'Disable SysMain' 'إيقاف SysMain' 'Can help when an old hard disk is always at 100%.' 'قد يفيد عندما يظل الهارد القديم مشغولًا بنسبة 100%.'
 Add-Tool tweaks tweak_hibernation  1 'Disable Hibernation'            'إيقاف الإسبات'                    'Frees space on C: and disables Fast Startup.'         'يوفر مساحة على C: ويوقف التشغيل السريع.'
-Add-Tool tweaks tweak_vbs          2 'Disable VBS / Memory Integrity' 'إيقاف VBS / Memory Integrity'     'Can boost FPS but lowers security protection.'        'قد يرفع الـ FPS لكنه يقلل مستوى الحماية.'
-Add-Tool tweaks tweak_all          2 'Apply ALL Tweaks'               'تطبيق كل التعديلات'               'Applies every tweak above at once.'                   'يطبق كل التعديلات السابقة دفعة واحدة.'
-Add-Tool tweaks tweak_restore      1 'Restore Windows Defaults'       'استعادة الإعدادات الافتراضية'     'Undoes all tweaks.'                                   'يتراجع عن كل التعديلات.'
+Add-Tool tweaks tweak_vbs 2 'Disable VBS / Memory Integrity' 'إيقاف VBS / Memory Integrity' 'Some games may run faster, but Windows is less protected.' 'قد تعمل بعض الألعاب أسرع، لكن حماية ويندوز تقل.'
+Add-Tool tweaks tweak_all 1 'Apply All Safe Tweaks' 'تطبيق كل التعديلات الآمنة' 'Turns on every tweak marked Safe. Protection is never lowered.' 'يفعّل كل التعديلات المعلّمة «آمن»، ولا يقلل الحماية أبدًا.'
+Add-Tool tweaks tweak_restore 1 'Turn All Tweaks Off' 'إيقاف كل التعديلات' 'Gives every tweak its earlier setting back.' 'يعيد لكل تعديل إعداده السابق.'
 
 # --- Windows & Office licensing ---
 Add-Tool licensing wo_win_activate      1 'Activate Windows (Product Key)' 'تفعيل ويندوز بمفتاح منتج'    'Activates Windows with your own valid key.'           'يفعّل ويندوز بمفتاحك الصالح.'
@@ -470,7 +583,80 @@ Add-Tool licensing wo_win_remove_key    2 'Remove Windows Product Key'     'إز
 Add-Tool licensing wo_office_activate   1 'Activate Office (Volume Key)'   'تفعيل أوفيس بمفتاح Volume'   'Activates Office with your own volume key.'           'يفعّل أوفيس بمفتاح Volume خاص بك.'
 Add-Tool licensing wo_office_convert    2 'Change Office License Type'     'تغيير نوع ترخيص أوفيس'       'Convert Office between Retail and Volume.'            'تحويل أوفيس بين Retail و Volume.'
 Add-Tool licensing wo_office_remove_key 2 'Remove Office Product Keys'     'إزالة مفاتيح أوفيس'          'Removes detected Office keys.'                        'يزيل مفاتيح أوفيس المكتشفة.'
-Add-Tool licensing wo_office_uninstall  2 'Uninstall Office Completely'    'إزالة أوفيس بالكامل'         'Removes all Click-to-Run Office products.'            'يزيل كل منتجات Office Click-to-Run.'
+Add-Tool licensing wo_office_uninstall 2 'Uninstall Office Completely' 'إزالة أوفيس بالكامل' 'Removes the Office products installed by Click-to-Run. Documents stay.' 'يزيل منتجات أوفيس المثبتة بتقنية Click-to-Run، وتبقى مستنداتك.'
+
+# ------------------------------------------------------------------
+# What each Caution and Risky tool will do. The window shows it before the tool starts.
+#   Undo: undo  = in the undo list of WinRTP     point = a restore point can bring it back
+#         self  = a tool of the same section     app   = remove it in Settings > Apps
+#         none  = nothing stays changed          no    = it cannot be undone
+# ------------------------------------------------------------------
+$ToolNotes = @{}
+function Add-Note($Label, $Undo, $En, $Ar) { $ToolNotes[$Label] = @{ Undo = $Undo; En = $En; Ar = $Ar } }
+Add-Note comp_cleanup no 'Removes old copies of Windows parts that updates have replaced. It can take a while.' 'يحذف النسخ القديمة من مكونات ويندوز التي حلّت التحديثات محلها. قد يستغرق بعض الوقت.'
+Add-Note clean_updates no 'Deletes the Windows.old folder. You can no longer go back to the previous Windows, and files that are only in that folder are lost.' 'يحذف مجلد Windows.old. لن تستطيع الرجوع إلى نسخة ويندوز السابقة، وأي ملفات موجودة فيه فقط ستضيع.'
+Add-Note internet undo 'Clears the DNS cache and renews the address, so the connection drops for a moment. The deep reset is a separate question.' 'يمسح كاش DNS ويجدد العنوان، فينقطع الاتصال للحظات. إعادة الضبط العميقة لها سؤال منفصل.'
+Add-Note clean_events no 'Empties the Windows event logs. A copy of the System and Application logs is kept, and the Security log is not touched.' 'يفرّغ سجلات أحداث ويندوز. تُحفظ نسخة من سجلي System و Application، ولا يُمس سجل Security.'
+Add-Note rammap_optimizer none 'Downloads RAMMap from Microsoft if needed, checks its signature and empties cached memory. Programs may be slow for a moment.' 'يحمّل RAMMap من مايكروسوفت عند الحاجة ويتأكد من توقيعه، ثم يفرّغ الذاكرة المخزنة. قد تبطؤ البرامج للحظات.'
+Add-Note chkdsk no 'You choose between looking only and repairing. A repair of the Windows drive runs at the next restart.' 'تختار بين الفحص فقط والإصلاح. إصلاح قرص ويندوز يعمل عند إعادة التشغيل التالية.'
+Add-Note usb_rescue no 'Shows every hidden file on the drive you pick. No file is deleted.' 'يُظهر كل الملفات المخفية على القرص الذي تختاره. لا يُحذف أي ملف.'
+Add-Note write_protect_fix undo 'Turns off the write protection of the USB drive you pick. No file is deleted.' 'يلغي حماية الكتابة من الفلاشة التي تختارها. لا يُحذف أي ملف.'
+Add-Note secure_wipe no 'Fills the free space of a drive so that deleted files cannot be recovered. It can take hours, and it adds wear to an SSD.' 'يملأ المساحة الفارغة حتى لا يمكن استرجاع الملفات المحذوفة. قد يستغرق ساعات، ويستهلك من عمر الـ SSD.'
+Add-Note shutdown self 'Turns the PC off after the time you type. "Cancel Auto Shutdown" stops it.' 'يطفئ الجهاز بعد المدة التي تكتبها، ويمكنك إيقافه من «إلغاء إيقاف التشغيل المجدول».'
+Add-Note change_dns undo 'Sets the DNS server of the connected networks. Some company or school networks need their own DNS.' 'يضبط خادم DNS للشبكات المتصلة. بعض شبكات الشركات والمدارس تحتاج إلى DNS الخاص بها.'
+Add-Note context_menu_mgr undo 'Adds "Take Ownership" to the right-click menu, or removes it. Use it only on your own files: on Windows folders it can break Windows.' 'يضيف «Take Ownership» إلى قائمة الزر الأيمن أو يزيله. استخدمه على ملفاتك فقط، لأن استخدامه على مجلدات ويندوز قد يعطّله.'
+Add-Note menu_firewall_manager self 'Adds a firewall rule that blocks the program you pick, or removes a rule that WinRTP added.' 'يضيف قاعدة تمنع البرنامج الذي تختاره من الإنترنت، أو يزيل قاعدة أضافها WinRTP.'
+Add-Note full_system_backup none 'Copies Windows and its programs to a second drive. It can take hours and needs a lot of free space.' 'ينسخ ويندوز وبرامجه إلى قرص ثانٍ. قد يستغرق ساعات ويحتاج مساحة كبيرة.'
+Add-Note disable_updates undo 'Turns automatic updates off. This PC gets no security fixes until you turn them on again.' 'يوقف التحديثات التلقائية. لن تصل إصلاحات الأمان إلى هذا الجهاز حتى تشغّلها من جديد.'
+Add-Note debloat undo 'You pick the built-in apps to remove, for your account only. The Microsoft Store can install them again.' 'تختار التطبيقات المدمجة التي تريد إزالتها من حسابك فقط، ويمكن للمتجر تثبيتها من جديد.'
+Add-Note bios none 'Restarts the PC into its BIOS settings. Save your work first.' 'يعيد تشغيل الجهاز إلى إعدادات BIOS. احفظ عملك أولًا.'
+Add-Note safemode none 'Restarts the PC into Safe Mode. Save your work first. Sign in with your password, because a PIN may not work there.' 'يعيد تشغيل الجهاز في الوضع الآمن. احفظ عملك أولًا، وادخل بكلمة المرور لأن رمز PIN قد لا يعمل هناك.'
+Add-Note normalmode none 'Turns Safe Mode off and asks before it restarts the PC.' 'يلغي الوضع الآمن ويسألك قبل إعادة تشغيل الجهاز.'
+Add-Note winupdate no 'Clears the cache of Windows Update. Installed updates stay, but the list of past updates becomes empty.' 'يمسح كاش تحديثات ويندوز. تبقى التحديثات المثبتة، لكن قائمة التحديثات السابقة تصبح فارغة.'
+Add-Note store_apps none 'Clears the Store cache and registers the built-in apps again. Open Store apps may close.' 'يمسح كاش المتجر ويسجل التطبيقات المدمجة من جديد. قد تُغلق تطبيقات المتجر المفتوحة.'
+Add-Note icons_thumbs none 'Restarts Explorer. The taskbar disappears for a moment and open folders close.' 'يعيد تشغيل المستكشف. يختفي شريط المهام للحظات وتُغلق المجلدات المفتوحة.'
+Add-Note taskbar_search none 'Restarts Explorer. The taskbar disappears for a moment and open folders close.' 'يعيد تشغيل المستكشف. يختفي شريط المهام للحظات وتُغلق المجلدات المفتوحة.'
+Add-Note fix_printer no 'Removes everything that is waiting to be printed. Print it again afterwards.' 'يحذف كل ما ينتظر الطباعة. اطبعه مرة أخرى بعد ذلك.'
+Add-Note restart_services none 'Windows Update, downloads and certificates stop for a moment and start again.' 'تتوقف خدمات التحديث والتنزيل والشهادات للحظات ثم تعود.'
+Add-Note offlinescan none 'The PC restarts at once and scans for about 15 minutes. Save your work first.' 'يُعاد تشغيل الجهاز فورًا ويستمر الفحص نحو 15 دقيقة. احفظ عملك أولًا.'
+Add-Note fix_defender undo 'Removes the rules that switch Defender off, then starts and updates it. On a company or school PC those rules may belong to the IT department.' 'يزيل القواعد التي توقف Defender ثم يشغّله ويحدّثه. في جهاز شركة أو مدرسة قد تكون هذه القواعد من قسم الدعم الفني.'
+Add-Note clear_defender_history no 'Clears the list in Windows Security. Files in quarantine stay there.' 'يمسح القائمة في «أمان ويندوز»، وتبقى الملفات المعزولة كما هي.'
+Add-Note reset_hosts undo 'Shows your own entries, saves the file and then puts the original content back.' 'يعرض الإدخالات المضافة ويحفظ الملف، ثم يعيد محتواه الأصلي.'
+Add-Note firewall_reset undo 'Removes your own firewall rules and puts the Windows ones back. Some programs ask for permission again.' 'يحذف قواعدك الخاصة ويعيد قواعد ويندوز. ستطلب بعض البرامج الإذن من جديد.'
+Add-Note disable_telemetry undo 'Sets the lowest level of diagnostic data and turns its service off.' 'يضبط أقل مستوى من بيانات التشخيص ويوقف خدمتها.'
+Add-Note driver_smart_install point 'Looks for missing drivers on this PC, in a Drivers folder, at the maker and in Windows Update, and installs them. The screen may flicker.' 'يبحث عن التعريفات الناقصة في هذا الجهاز وفي مجلد Drivers ولدى الشركة المصنعة وفي Windows Update ثم يثبتها. قد تومض الشاشة.'
+Add-Note driver_oem_full point 'Installs the official update tool of the maker and lets it install its drivers. BIOS updates are a separate question.' 'يثبت أداة التحديث الرسمية من الشركة المصنعة لتثبت تعريفاتها. تحديثات BIOS لها سؤال منفصل.'
+Add-Note driver_vendor_tools app 'Shows the official tools for this PC and installs the one you pick.' 'يعرض الأدوات الرسمية المناسبة لهذا الجهاز ويثبت ما تختاره منها.'
+Add-Note driver_from_folder point 'Installs the drivers from the folder you pick that match this PC. Use a folder you trust.' 'يثبت من المجلد الذي تختاره التعريفات المطابقة لهذا الجهاز. استخدم مجلدًا تثق به.'
+Add-Note driver_surface point 'Downloads the official Microsoft pack for this Surface and installs drivers and firmware. Keep the charger connected.' 'يحمّل الحزمة الرسمية من مايكروسوفت لجهاز Surface ويثبت التعريفات والبرامج الثابتة. أبقِ الشاحن موصولًا.'
+Add-Note driver_updater point 'Shows the drivers that Windows Update has for this PC and installs the ones you pick.' 'يعرض التعريفات المتاحة لهذا الجهاز في Windows Update ويثبت ما تختاره.'
+Add-Note restore_drivers point 'Installs the drivers of an earlier backup that fit this PC.' 'يثبت من نسخة احتياطية سابقة التعريفات المناسبة لهذا الجهاز.'
+Add-Note drivers_uninstaller_wizard undo 'Removes the driver you pick. A copy is saved first. The part may stop working until it has a driver again.' 'يزيل التعريف الذي تختاره بعد حفظ نسخة منه. قد تتوقف القطعة عن العمل حتى يُثبت لها تعريف.'
+Add-Note browser_cache no 'Shows how big the cache of each browser is and asks before it is removed. An open browser has to be closed.' 'يعرض حجم كاش كل متصفح ويسألك قبل حذفه. يلزم إغلاق المتصفح المفتوح.'
+Add-Note pause_updates self 'Pauses Windows Update for 1 to 5 weeks, or resumes it.' 'يوقف تحديثات ويندوز من أسبوع إلى 5 أسابيع، أو يستأنفها.'
+Add-Note restore_apps_list app 'Installs every app of the backup list with Winget. It can take a while.' 'يثبت كل برامج القائمة المحفوظة عبر Winget. قد يستغرق بعض الوقت.'
+Add-Note apps_uninstaller_wizard no 'Removes the program you type. Its own settings may be removed too.' 'يزيل البرنامج الذي تكتبه، وقد تُحذف إعداداته معه.'
+Add-Note add_user self 'Creates a local account on this PC with the name and password you type.' 'ينشئ حسابًا محليًا على هذا الجهاز بالاسم وكلمة المرور اللذين تكتبهما.'
+Add-Note change_password no 'Sets a new password without the old one. The account loses its encrypted files and the passwords that Windows saved for it.' 'يضبط كلمة مرور جديدة دون القديمة. يفقد الحساب ملفاته المشفّرة وكلمات المرور التي حفظها ويندوز له.'
+Add-Note rename_user self 'Changes the name used to sign in. The folder in C:\Users keeps its name.' 'يغيّر الاسم المستخدم للدخول، ويبقى اسم المجلد في C:\Users كما هو.'
+Add-Note grant_admin self 'The account will be able to change everything on this PC.' 'سيتمكن الحساب من تغيير كل شيء في هذا الجهاز.'
+Add-Note revoke_admin self 'The account becomes a standard user. The last administrator is protected.' 'يصبح الحساب مستخدمًا عاديًا. لا يمكن تغيير آخر مسؤول في الجهاز.'
+Add-Note hide_account undo 'The account disappears from the sign-in screen, but it still exists.' 'يختفي الحساب من شاشة الدخول لكنه يظل موجودًا.'
+Add-Note toggle_user_status self 'Turns an account off so that nobody can sign in with it, or turns it on again.' 'يوقف الحساب فلا يستطيع أحد الدخول به، أو يعيد تشغيله.'
+Add-Note toggle_builtin_admin self 'Turns the built-in Administrator on or off. It has no limits, so use it only for a repair.' 'يشغّل حساب Administrator المدمج أو يوقفه. لا حدود لصلاحياته، فاستخدمه للإصلاح فقط.'
+Add-Note delete_user no 'Deletes the account you pick. Its files stay in C:\Users, where only an administrator can open them.' 'يحذف الحساب الذي تختاره. تبقى ملفاته في C:\Users ولا يفتحها إلا مسؤول.'
+Add-Note tweak_sysmain undo 'Turns off the service that loads programs into memory ahead of time. On an SSD it rarely helps.' 'يوقف الخدمة التي تحمّل البرامج في الذاكرة مسبقًا. نادرًا ما يفيد مع الـ SSD.'
+Add-Note tweak_hibernation undo 'Turns off hibernation and Fast Startup and frees their space on the Windows drive.' 'يوقف الإسبات والتشغيل السريع ويوفر مساحتهما على قرص ويندوز.'
+Add-Note tweak_vbs undo 'Turns off a protection against harmful drivers. Do this only if a game or program needs it. A restart is needed.' 'يوقف حماية من التعريفات الضارة. لا تفعل ذلك إلا إذا احتاجته لعبة أو برنامج. يلزم إعادة التشغيل.'
+Add-Note tweak_all undo 'Turns on every tweak marked Safe. Memory integrity, hibernation, SysMain and Windows Update are not touched.' 'يفعّل كل التعديلات المعلّمة «آمن». لا يمس Memory Integrity ولا الإسبات ولا SysMain ولا تحديثات ويندوز.'
+Add-Note tweak_restore none 'Every tweak gets its earlier setting back. If that is not known, it gets the setting of a new Windows.' 'يعود لكل تعديل إعداده السابق. إن لم يكن معروفًا يأخذ إعداد ويندوز الجديد.'
+Add-Note wo_win_activate no 'Installs the key you type and activates Windows online.' 'يثبت المفتاح الذي تكتبه ويفعّل ويندوز عبر الإنترنت.'
+Add-Note wo_win_convert no 'Changes the edition of Windows with your key. Going back needs a key of the earlier edition.' 'يغيّر إصدار ويندوز بمفتاحك. الرجوع يحتاج مفتاحًا للإصدار السابق.'
+Add-Note wo_win_remove_key no 'Removes the Windows key from this PC. Windows is not activated until you enter a key again, so write yours down first.' 'يزيل مفتاح ويندوز من هذا الجهاز. لن يكون ويندوز مفعّلًا حتى تُدخل مفتاحًا، فاكتب مفتاحك أولًا.'
+Add-Note wo_office_activate no 'Installs your Office volume key and activates Office.' 'يثبت مفتاح Volume الخاص بك ويفعّل أوفيس.'
+Add-Note wo_office_convert no 'Changes the licence type of Office with the official Microsoft tool. Office needs a matching key afterwards.' 'يغيّر نوع ترخيص أوفيس بأداة مايكروسوفت الرسمية. يحتاج أوفيس بعدها إلى مفتاح مناسب.'
+Add-Note wo_office_remove_key no 'Removes the Office keys that are found. Office asks for a key again.' 'يزيل مفاتيح أوفيس المكتشفة، وسيطلب أوفيس مفتاحًا من جديد.'
+Add-Note wo_office_uninstall no 'Removes Office with the official Microsoft tool. Your documents stay.' 'يزيل أوفيس بأداة مايكروسوفت الرسمية. تبقى مستنداتك.'
 
 $RestoreTool = [pscustomobject]@{ Cat='optimize'; Label='create_restore_point'; Level=0; En='Create Restore Point'; Ar='إنشاء نقطة استعادة'; EnD=''; ArD=''; Arg=''; Kind='bat'; Cmd=''; Sec='' }
 $FeaturedLabels = @('quick_optimize','clean','sfc','dism','defrag','quickscan','internet','apps_updater_wizard')
@@ -500,7 +686,7 @@ function Join-Sub([string]$a, [string]$b) {
     if ($script:Lang -eq 'ar') { $m = [string][char]0x200F; return ($a + $m + '   ·   ' + $m + $b) }
     return ($a + '   ·   ' + $b)
 }
-function Name($obj) { if ($script:Lang -eq 'ar') { $obj.Ar } else { $obj.En } }
+function Get-ShownName($obj) { if ($script:Lang -eq 'ar') { $obj.Ar } else { $obj.En } }
 function Desc($obj) { if ($script:Lang -eq 'ar') { $obj.ArD } else { $obj.EnD } }
 function CatName($c) { if ($script:Lang -eq 'ar') { $c.ar } else { $c.en } }
 function CatSub($c)  { if ($script:Lang -eq 'ar') { $c.arSub } else { $c.enSub } }
@@ -512,7 +698,7 @@ function CatSub($c)  { if ($script:Lang -eq 'ar') { $c.arSub } else { $c.enSub }
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="WinRTP - Windows Repair Tool Pro | Created By Eng / Khaled Shahien"
-        Width="1260" Height="800" MinWidth="1000" MinHeight="640"
+        Width="1260" Height="800" MinWidth="900" MinHeight="520"
         WindowStartupLocation="CenterScreen" WindowStyle="None" ResizeMode="CanResize"
         Background="#0E1220" FontFamily="Segoe UI" UseLayoutRounding="True"
         TextOptions.TextFormattingMode="Display" SnapsToDevicePixels="True">
@@ -526,6 +712,30 @@ function CatSub($c)  { if ($script:Lang -eq 'ar') { $c.arSub } else { $c.enSub }
       <GradientStop Color="#6D8BFF" Offset="0"/>
       <GradientStop Color="#A855F7" Offset="1"/>
     </LinearGradientBrush>
+    <!-- darker, so that white text on it is easy to read -->
+    <LinearGradientBrush x:Key="AccentStrong" StartPoint="0,0" EndPoint="1,1">
+      <GradientStop Color="#4F6BE8" Offset="0"/>
+      <GradientStop Color="#9333EA" Offset="1"/>
+    </LinearGradientBrush>
+
+    <!-- shown only when the keyboard is used -->
+    <Style x:Key="FocusRing">
+      <Setter Property="Control.Template">
+        <Setter.Value>
+          <ControlTemplate>
+            <Rectangle Stroke="#C7D0FF" StrokeThickness="2" RadiusX="12" RadiusY="12" Margin="-2" SnapsToDevicePixels="True"/>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style TargetType="ToolTip">
+      <Setter Property="Background" Value="#1E2642"/>
+      <Setter Property="Foreground" Value="#E6E9F5"/>
+      <Setter Property="BorderBrush" Value="#3C4A85"/>
+      <Setter Property="Padding" Value="10,6"/>
+      <Setter Property="MaxWidth" Value="420"/>
+    </Style>
 
     <Style TargetType="ScrollBar">
       <Setter Property="Width" Value="10"/>
@@ -551,6 +761,7 @@ function CatSub($c)  { if ($script:Lang -eq 'ar') { $c.arSub } else { $c.enSub }
     </Style>
 
     <Style x:Key="NavItem" TargetType="RadioButton">
+      <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
       <Setter Property="Foreground" Value="#A9B1CC"/>
       <Setter Property="Height" Value="38"/>
       <Setter Property="Margin" Value="12,1"/>
@@ -582,12 +793,13 @@ function CatSub($c)  { if ($script:Lang -eq 'ar') { $c.arSub } else { $c.enSub }
       </Setter>
     </Style>
 
-    <Style x:Key="Card" TargetType="Button">
+    <Style x:Key="Card" TargetType="ButtonBase">
+      <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Foreground" Value="#E6E9F5"/>
       <Setter Property="Template">
         <Setter.Value>
-          <ControlTemplate TargetType="Button">
+          <ControlTemplate TargetType="ButtonBase">
             <Border x:Name="bd" Background="#141A2C" BorderBrush="#20273F" BorderThickness="1" CornerRadius="14"
                     Padding="{TemplateBinding Padding}" RenderTransformOrigin="0.5,0.5">
               <Border.RenderTransform><ScaleTransform ScaleX="1" ScaleY="1"/></Border.RenderTransform>
@@ -612,7 +824,37 @@ function CatSub($c)  { if ($script:Lang -eq 'ar') { $c.arSub } else { $c.enSub }
       </Setter>
     </Style>
 
+    <Style x:Key="AppChip" TargetType="ToggleButton">
+      <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Foreground" Value="#DDE2F2"/>
+      <Setter Property="Margin" Value="0,0,8,8"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ToggleButton">
+            <Border x:Name="bd" Background="#1C2338" BorderBrush="#2A3152" BorderThickness="1" CornerRadius="10" Padding="12,8,14,8">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock x:Name="mark" Text="&#xE739;" FontFamily="{StaticResource Icons}" FontSize="14" Foreground="#8790B0" Margin="0,0,9,0" VerticalAlignment="Center" FlowDirection="LeftToRight"/>
+                <ContentPresenter VerticalAlignment="Center"/>
+              </StackPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="BorderBrush" Value="#5B6BB0"/></Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="#2222D3EE"/>
+                <Setter TargetName="bd" Property="BorderBrush" Value="#22D3EE"/>
+                <Setter TargetName="mark" Property="Text" Value="&#xE73A;"/>
+                <Setter TargetName="mark" Property="Foreground" Value="#22D3EE"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
     <Style x:Key="Pill" TargetType="Button">
+      <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
       <Setter Property="Foreground" Value="#DDE2F2"/>
       <Setter Property="Background" Value="#171D31"/>
       <Setter Property="Cursor" Value="Hand"/>
@@ -627,6 +869,7 @@ function CatSub($c)  { if ($script:Lang -eq 'ar') { $c.arSub } else { $c.enSub }
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Opacity" Value="0.85"/></Trigger>
               <Trigger Property="IsPressed" Value="True"><Setter TargetName="bd" Property="Opacity" Value="0.7"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="bd" Property="Opacity" Value="0.45"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
@@ -634,6 +877,7 @@ function CatSub($c)  { if ($script:Lang -eq 'ar') { $c.arSub } else { $c.enSub }
     </Style>
 
     <Style x:Key="WinBtn" TargetType="Button">
+      <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
       <Setter Property="Width" Value="46"/>
       <Setter Property="Height" Value="40"/>
       <Setter Property="Foreground" Value="#C9CFE3"/>
@@ -724,7 +968,7 @@ function CatSub($c)  { if ($script:Lang -eq 'ar') { $c.arSub } else { $c.enSub }
           </ScrollViewer>
 
           <StackPanel Grid.Row="2" Margin="14,6,14,14">
-            <Button x:Name="BtnRestore" Style="{StaticResource Pill}" Background="{StaticResource AccentGrad}" Foreground="White" Margin="0,0,0,8" Height="40">
+            <Button x:Name="BtnRestore" Style="{StaticResource Pill}" Background="{StaticResource AccentStrong}" Foreground="White" Margin="0,0,0,8" Height="40">
               <StackPanel Orientation="Horizontal">
                 <TextBlock Text="&#xE777;" FontFamily="{StaticResource Icons}" FontSize="14" VerticalAlignment="Center" Margin="0,0,8,0" FlowDirection="LeftToRight"/>
                 <TextBlock x:Name="BtnRestoreText" Text="Create Restore Point" FontWeight="SemiBold" VerticalAlignment="Center"/>
@@ -753,7 +997,7 @@ function CatSub($c)  { if ($script:Lang -eq 'ar') { $c.arSub } else { $c.enSub }
                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
               </Border>
               <StackPanel VerticalAlignment="Center">
-                <TextBlock x:Name="CreditLabel" Text="Created By" FontSize="11" Foreground="#7D86A6"/>
+                <TextBlock x:Name="CreditLabel" Text="Created By" FontSize="11" Foreground="#8790B0"/>
                 <TextBlock x:Name="CreditName" Text="Eng / Khaled Shahien" FontSize="12.5" FontWeight="Bold" Margin="0,1,0,3" TextTrimming="CharacterEllipsis">
                   <TextBlock.Foreground>
                     <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
@@ -780,7 +1024,7 @@ function CatSub($c)  { if ($script:Lang -eq 'ar') { $c.arSub } else { $c.enSub }
         </Grid.RowDefinitions>
 
         <Grid Grid.Row="0">
-          <TextBlock x:Name="TitleBarText" Text="Windows Repair Tool Pro v2.2  ·  Created By Eng / Khaled Shahien" Foreground="#5F6887" FontSize="11.5"
+          <TextBlock x:Name="TitleBarText" Text="Windows Repair Tool Pro" Foreground="#8790B0" FontSize="11.5"
                      VerticalAlignment="Center" Margin="32,0,0,0"/>
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" FlowDirection="LeftToRight">
             <Button x:Name="BtnMin" Style="{StaticResource WinBtn}" Content="&#xE921;"/>
@@ -800,9 +1044,9 @@ function CatSub($c)  { if ($script:Lang -eq 'ar') { $c.arSub } else { $c.enSub }
           </StackPanel>
           <Grid Grid.Column="1" Width="320" Height="42" VerticalAlignment="Center" Margin="16,0,0,0">
             <TextBox x:Name="SearchBox" Style="{StaticResource SearchBox}"/>
-            <TextBlock Text="&#xE721;" FontFamily="{StaticResource Icons}" FontSize="14" Foreground="#7D86A6"
+            <TextBlock Text="&#xE721;" FontFamily="{StaticResource Icons}" FontSize="14" Foreground="#8790B0"
                        VerticalAlignment="Center" HorizontalAlignment="Left" Margin="14,0,0,0" IsHitTestVisible="False" FlowDirection="LeftToRight"/>
-            <TextBlock x:Name="SearchHint" Text="Search all tools..." FontSize="13" Foreground="#5F6887"
+            <TextBlock x:Name="SearchHint" Text="Search all tools..." FontSize="13" Foreground="#8790B0"
                        VerticalAlignment="Center" HorizontalAlignment="Left" Margin="40,0,0,0" IsHitTestVisible="False"/>
           </Grid>
         </Grid>
@@ -811,23 +1055,24 @@ function CatSub($c)  { if ($script:Lang -eq 'ar') { $c.arSub } else { $c.enSub }
 
         <Border Grid.Row="3" Background="#0B0F1B" BorderBrush="#171D30" BorderThickness="0,1,0,0">
           <DockPanel Margin="24,0">
-            <TextBlock x:Name="StatusRight" DockPanel.Dock="Right" Foreground="#5F6887" FontSize="11.5" VerticalAlignment="Center"/>
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="#34D399" Margin="0,0,10,0"/>
-              <TextBlock x:Name="StatusText" Foreground="#A9B1CC" FontSize="12" TextTrimming="CharacterEllipsis"/>
-            </StackPanel>
+            <TextBlock x:Name="StatusRight" DockPanel.Dock="Right" Foreground="#8790B0" FontSize="11.5" VerticalAlignment="Center"/>
+            <DockPanel VerticalAlignment="Center" Margin="0,0,16,0">
+              <Ellipse x:Name="StatusDot" DockPanel.Dock="Left" Width="8" Height="8" Fill="#34D399" Margin="0,0,10,0"/>
+              <TextBlock x:Name="StatusText" Foreground="#C9CFE3" FontSize="12" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
+            </DockPanel>
           </DockPanel>
         </Border>
       </Grid>
 
       <!-- ============ Confirm dialog ============ -->
-      <Grid x:Name="Overlay" Grid.ColumnSpan="2" Background="#B3050810" Visibility="Collapsed">
-        <Border Width="470" CornerRadius="18" Background="#151A2C" BorderBrush="#2A3150" BorderThickness="1" Padding="26"
+      <Grid x:Name="Overlay" Grid.ColumnSpan="2" Background="#CC050810" Visibility="Collapsed"
+            KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.ControlTabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Cycle">
+        <Border Width="520" CornerRadius="18" Background="#151A2C" BorderBrush="#2A3150" BorderThickness="1" Padding="26"
                 HorizontalAlignment="Center" VerticalAlignment="Center">
           <StackPanel>
             <StackPanel Orientation="Horizontal">
-              <Border Width="44" Height="44" CornerRadius="12" Background="#33F87171">
-                <TextBlock Text="&#xE7BA;" FontFamily="{StaticResource Icons}" FontSize="20" Foreground="#F87171"
+              <Border x:Name="DlgChip" Width="44" Height="44" CornerRadius="12" Background="#33F87171">
+                <TextBlock x:Name="DlgGlyph" Text="&#xE7BA;" FontFamily="{StaticResource Icons}" FontSize="20" Foreground="#F87171"
                            HorizontalAlignment="Center" VerticalAlignment="Center" FlowDirection="LeftToRight"/>
               </Border>
               <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
@@ -835,8 +1080,11 @@ function CatSub($c)  { if ($script:Lang -eq 'ar') { $c.arSub } else { $c.enSub }
                 <TextBlock x:Name="DlgTool" Text="" FontSize="13" Foreground="#9DB0FF" Margin="0,2,0,0"/>
               </StackPanel>
             </StackPanel>
-            <TextBlock x:Name="DlgDesc" Text="" FontSize="13" Foreground="#C9CFE3" TextWrapping="Wrap" Margin="0,18,0,0"/>
-            <TextBlock x:Name="DlgMsg" Text="" FontSize="12.5" Foreground="#8790B0" TextWrapping="Wrap" Margin="0,10,0,0"/>
+            <TextBlock x:Name="DlgDesc" Text="" FontSize="13.5" LineHeight="20" Foreground="#E6E9F5" TextWrapping="Wrap" Margin="0,18,0,0"/>
+            <DockPanel Margin="0,14,0,0">
+              <TextBlock x:Name="DlgMsgGlyph" DockPanel.Dock="Left" Text="&#xE7A7;" FontFamily="{StaticResource Icons}" FontSize="14" Foreground="#34D399" Margin="0,2,10,0" VerticalAlignment="Top" FlowDirection="LeftToRight"/>
+              <TextBlock x:Name="DlgMsg" Text="" FontSize="12.5" LineHeight="19" Foreground="#A9B1CC" TextWrapping="Wrap"/>
+            </DockPanel>
             <Grid Margin="0,22,0,0">
               <Button x:Name="DlgRestore" Style="{StaticResource Pill}" Background="#1E2642" HorizontalAlignment="Left">
                 <StackPanel Orientation="Horizontal">
@@ -848,7 +1096,7 @@ function CatSub($c)  { if ($script:Lang -eq 'ar') { $c.arSub } else { $c.enSub }
                 <Button x:Name="DlgNo" Style="{StaticResource Pill}" Background="#262E4A" MinWidth="90" Margin="0,0,8,0">
                   <TextBlock x:Name="DlgNoText" Text="Cancel"/>
                 </Button>
-                <Button x:Name="DlgYes" Style="{StaticResource Pill}" Background="#DC4B4B" Foreground="White" MinWidth="100">
+                <Button x:Name="DlgYes" Style="{StaticResource Pill}" Background="#C93B3B" Foreground="White" MinWidth="100">
                   <TextBlock x:Name="DlgYesText" Text="Continue" FontWeight="SemiBold"/>
                 </Button>
               </StackPanel>
@@ -935,7 +1183,8 @@ function New-SectionHeader([string]$text) {
 
 function New-ToolCard($tool) {
     $cat = $CatMap[$tool.Cat]
-    $btn = New-Object Windows.Controls.Button
+    $isSwitch = Test-Switch $tool
+    if ($isSwitch) { $btn = New-Object Windows.Controls.Primitives.ToggleButton } else { $btn = New-Object Windows.Controls.Button }
     $btn.Style = $window.FindResource('Card')
     $btn.Height = 142
     $btn.Margin = Thk 8
@@ -962,12 +1211,23 @@ function New-ToolCard($tool) {
         $lvlKey = @('Safe','Caution','Risky')[$tool.Level]
         $badge = New-Badge (T $lvlKey) $LevelColors[$tool.Level]
     }
+    $about = (Desc $tool)
+    if ($tool.Kind -ne 'open') { $about = (T $lvlKey) + '. ' + $about }
+    [Windows.Automation.AutomationProperties]::SetName($btn, (Get-ShownName $tool))
+    [Windows.Automation.AutomationProperties]::SetHelpText($btn, $about)
+    if ($isSwitch) {
+        $sw = New-Switch $tool.Label
+        [Windows.Controls.DockPanel]::SetDock($sw, 'Right')
+        [void]$head.Children.Add($sw)
+        $badge.VerticalAlignment = 'Center'
+        $badge.Margin = Thk 0 0 12 0
+    }
     [Windows.Controls.DockPanel]::SetDock($badge, 'Right')
     [void]$head.Children.Add($badge)
     [Windows.Controls.Grid]::SetRow($head, 0)
     [void]$g.Children.Add($head)
 
-    $title = New-Text -Text (Name $tool) -Size 14.5 -Color '#F2F4FB' -Weight SemiBold -Trim
+    $title = New-Text -Text (Get-ShownName $tool) -Size 14.5 -Color '#F2F4FB' -Weight SemiBold -Trim
     $title.Margin = Thk 0 12 0 4
     [Windows.Controls.Grid]::SetRow($title, 1)
     [void]$g.Children.Add($title)
@@ -979,6 +1239,7 @@ function New-ToolCard($tool) {
 
     $btn.Content = $g
     $btn.Add_Click({ Invoke-Tool $this.Tag })
+    if ($isSwitch) { $script:Switches[[string]$tool.Label].Card = $btn; Set-SwitchLook $tool.Label }
     return $btn
 }
 
@@ -998,62 +1259,338 @@ function New-Wrap {
     $script:Wraps.Add($w)
     return $w
 }
-function Reset-Body { $script:Wraps.Clear() }
+function Reset-Body { $script:Wraps.Clear(); $script:Switches.Clear() }
+
+# ------------------------------------------------------------------
+# Work in the background
+#   Jobs are scripts that run in their own runspace, runs are tools in a console
+#   window. One timer looks after both, so the window never waits for them.
+# ------------------------------------------------------------------
+$script:Jobs = New-Object System.Collections.Generic.List[object]
+$script:Runs = New-Object System.Collections.Generic.List[object]
+$WorkTimer = New-Object Windows.Threading.DispatcherTimer
+$WorkTimer.Interval = [TimeSpan]::FromMilliseconds(250)
+$WorkTimer.Add_Tick({ Step-Work })
+
+# $then gets what the script returned, and $state. $Changing keeps the window open until the change is written.
+function Start-Work([string]$code, [object[]]$arguments, [scriptblock]$then, $state = $null, [switch]$Changing) {
+    $ps = [PowerShell]::Create()
+    [void]$ps.AddScript($code)
+    foreach ($a in $arguments) { [void]$ps.AddArgument($a) }
+    $script:Jobs.Add([pscustomobject]@{ PS = $ps; Async = $ps.BeginInvoke(); Then = $then; State = $state; Changing = [bool]$Changing })
+    $WorkTimer.Start()
+}
+function Step-Work {
+    foreach ($j in $script:Jobs.ToArray()) {
+        if (-not $j.Async.IsCompleted) { continue }
+        [void]$script:Jobs.Remove($j)
+        $out = @()
+        try { $out = @($j.PS.EndInvoke($j.Async)) } catch { Set-Status $_.Exception.GetBaseException().Message 'error' }
+        $j.PS.Dispose()
+        & $j.Then $out $j.State
+    }
+    foreach ($r in $script:Runs.ToArray()) {
+        if (-not $r.Process.HasExited) { continue }
+        [void]$script:Runs.Remove($r)
+        Complete-Run $r
+    }
+    if ($script:Jobs.Count -eq 0 -and $script:Runs.Count -eq 0) { $WorkTimer.Stop() }
+}
 
 # ------------------------------------------------------------------
 # Running tools
 # ------------------------------------------------------------------
+$ResultLook = @{
+    done      = @{ Key = 'ResDone';      Color = '#34D399' }
+    failed    = @{ Key = 'ResFailed';    Color = '#F87171' }
+    cancelled = @{ Key = 'ResCancelled'; Color = '#A9B1CC' }
+    restart   = @{ Key = 'ResRestart';   Color = '#FBBF24' }
+    partly    = @{ Key = 'ResPartly';    Color = '#FBBF24' }
+    seen      = @{ Key = 'ResSeen';      Color = '#7C9CFF' }
+    closed    = @{ Key = 'ResClosed';    Color = '#A9B1CC' }
+}
 function Set-Status([string]$text, [string]$kind = 'ok') {
     $ui.StatusText.Text = $text
-    $color = '#34D399'
-    if ($kind -eq 'info') { $color = '#7C9CFF' }
-    if ($kind -eq 'error') { $color = '#F87171' }
+    $ui.StatusText.ToolTip = $text
+    $color = $kind
+    if ($kind -notlike '#*') { $color = @{ ok = '#34D399'; info = '#7C9CFF'; warn = '#FBBF24'; error = '#F87171' }[$kind] }
     $ui.StatusDot.Fill = Brush $color
 }
 
-function Start-Tool($tool) {
+# The tests replace this function, so that no tool can start
+function Start-ToolProcess([string]$file, [string]$arguments, [string]$style = 'Normal') {
+    return (Start-Process -FilePath $file -ArgumentList $arguments -WorkingDirectory $AppRoot -WindowStyle $style -PassThru)
+}
+# $next is started when this tool ended well: "Restore point first" uses it
+function Start-Tool($tool, [switch]$Confirmed, $Next = $null) {
+    if ($Preview) { Set-Status (T 'PreviewOnly') 'info'; return }
     try {
         if ($tool.Kind -eq 'open') {
-            Start-Process -FilePath $env:ComSpec -ArgumentList ('/c start "" ' + $tool.Cmd) -WindowStyle Hidden
-            Set-Status ((T 'Opened') -f (Name $tool)) 'info'
+            [void](Start-ToolProcess $env:ComSpec ('/c start "" ' + $tool.Cmd) 'Hidden')
+            Set-Status ((T 'Opened') -f (Get-ShownName $tool)) 'info'
             return
         }
         if ($tool.Kind -eq 'test') {
-            $tp = Join-Path $AppRoot 'WinRTP-LaptopTest.ps1'
-            if (-not (Test-Path -LiteralPath $tp)) { Set-Status (T 'Missing') 'error'; return }
-            $al = @('-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $tp + '"'), '-Lang', $script:Lang, '-Page', $tool.Cmd)
-            Start-Process -FilePath 'powershell.exe' -ArgumentList $al -WindowStyle Hidden
-            Set-Status ((T 'Opened') -f (Name $tool)) 'info'
+            $page = Join-Path $AppRoot 'WinRTP-LaptopTest.ps1'
+            if (-not (Test-Path -LiteralPath $page)) { Set-Status (T 'Missing') 'error'; return }
+            [void](Start-ToolProcess 'powershell.exe' ('-NoProfile -STA -ExecutionPolicy Bypass -File "' + $page + '" -Lang ' + $script:Lang + ' -Page ' + $tool.Cmd) 'Hidden')
+            Set-Status ((T 'Opened') -f (Get-ShownName $tool)) 'info'
             return
         }
         if (-not (Test-Path -LiteralPath $BatPath)) { Set-Status (T 'Missing') 'error'; return }
-        $cmdLine = '/c ""' + $BatPath + '" --run ' + $tool.Label
-        if ($tool.Arg) { $cmdLine += ' ' + $tool.Arg }
-        $cmdLine += '"'
-        Start-Process -FilePath $env:ComSpec -ArgumentList $cmdLine -WorkingDirectory $AppRoot
-        Set-Status ((T 'Started') -f (Name $tool)) 'info'
+        # The same repair twice at once would get in its own way
+        if (@($script:Runs | Where-Object { $_.Tool.Label -eq $tool.Label -and $_.Tool.Arg -eq $tool.Arg }).Count -gt 0) {
+            Set-Status ((T 'AlreadyRuns') -f (Get-ShownName $tool)) 'warn'
+            return
+        }
+        $line = '/c ""' + $BatPath + '" --run ' + $tool.Label
+        if ($tool.Arg) { $line += ' ' + $tool.Arg }
+        # The person has answered here already, so the console does not ask the same question again
+        if ($Confirmed) { $env:WINRTP_CONFIRMED = '1' }
+        try { $p = Start-ToolProcess $env:ComSpec ($line + '"') } finally { $env:WINRTP_CONFIRMED = $null }
+        [void]$p.Handle    # without this Windows forgets the exit code
+        $script:Runs.Add([pscustomobject]@{ Tool = $tool; Process = $p; Start = (Get-Date); Next = $Next })
+        $WorkTimer.Start()
+        Set-Status ((T 'Started') -f (Get-ShownName $tool)) 'info'
     } catch {
         Set-Status $_.Exception.Message 'error'
     }
 }
+function Add-Activity([string]$label, [string]$en, [string]$ar, [string]$result, [int]$seconds) {
+    try { Add-WrtpHistory $label $en $ar $result $seconds } catch { Set-Status $_.Exception.Message 'error' }
+}
+function Complete-Run($run) {
+    $result = Get-WrtpResult $run.Process.ExitCode
+    Add-Activity $run.Tool.Label $run.Tool.En $run.Tool.Ar $result ([int]((Get-Date) - $run.Start).TotalSeconds)
+    $look = $ResultLook[$result]
+    Set-Status ((T 'ResultLine') -f (Get-ShownName $run.Tool), (T $look.Key)) $look.Color
+    if ($run.Next) {
+        if ($result -eq 'done') { Start-Tool $run.Next -Confirmed } else { Set-Status ((T 'PointFailed') -f (Get-ShownName $run.Next)) 'error' }
+    }
+    if ($run.Tool.Label -like 'tweak_*' -or $run.Tool.Label -eq 'ultimate_perf' -or $run.Tool.Label -eq 'restore_balanced') { Update-TweakState }
+    Update-ActivityPage
+}
 
+# ------------------------------------------------------------------
+# Question before a Caution or Risky tool
+# ------------------------------------------------------------------
 $script:PendingTool = $null
+$script:FocusBack = $null
+$UndoLook = @{
+    undo  = @{ Key = 'UndoKept';  Glyph = 0xE7A7; Color = '#34D399'; Point = $true }
+    point = @{ Key = 'UndoPoint'; Glyph = 0xE777; Color = '#FBBF24'; Point = $true }
+    self  = @{ Key = 'UndoSelf';  Glyph = 0xE7A7; Color = '#34D399'; Point = $false }
+    app   = @{ Key = 'UndoApp';   Glyph = 0xE7A7; Color = '#34D399'; Point = $false }
+    none  = @{ Key = 'UndoNone';  Glyph = 0xE73E; Color = '#34D399'; Point = $false }
+    no    = @{ Key = 'UndoNo';    Glyph = 0xE7BA; Color = '#F87171'; Point = $false }
+}
 function Show-Confirm($tool) {
+    $note = $ToolNotes[$tool.Label]
+    $undo = $UndoLook[$note.Undo]
     $script:PendingTool = $tool
+    $script:FocusBack = [Windows.Input.Keyboard]::FocusedElement
     $ui.DlgTitle.Text = T 'ConfirmTitle'
-    $ui.DlgTool.Text = Name $tool
-    $ui.DlgDesc.Text = Desc $tool
-    $ui.DlgMsg.Text = T 'ConfirmMsg'
+    $ui.DlgTool.Text = Get-ShownName $tool
+    if ($script:Lang -eq 'ar') { $ui.DlgDesc.Text = $note.Ar } else { $ui.DlgDesc.Text = $note.En }
+    $ui.DlgMsg.Text = T $undo.Key
+    $ui.DlgMsgGlyph.Text = [string][char]$undo.Glyph
+    $ui.DlgMsgGlyph.Foreground = Brush $undo.Color
+    $color = $LevelColors[$tool.Level]
+    $ui.DlgChip.Background = Brush (Alpha $color '33')
+    $ui.DlgGlyph.Foreground = Brush $color
+    $ui.DlgYes.Background = Brush @('#4F6BE8', '#A84E0B', '#C93B3B')[$tool.Level]
     $ui.DlgRestoreText.Text = T 'RestoreFirst'
     $ui.DlgNoText.Text = T 'No'
     $ui.DlgYesText.Text = T 'Yes'
+    # A restore point holds settings and drivers. For the other tools it would be a false comfort.
+    if ($undo.Point) { $ui.DlgRestore.Visibility = 'Visible' } else { $ui.DlgRestore.Visibility = 'Collapsed' }
+    [Windows.Automation.AutomationProperties]::SetName($ui.DlgNo, (T 'No'))
+    [Windows.Automation.AutomationProperties]::SetName($ui.DlgYes, (T 'Yes'))
+    [Windows.Automation.AutomationProperties]::SetName($ui.DlgRestore, (T 'RestoreFirst'))
+    [Windows.Automation.AutomationProperties]::SetHelpText($ui.DlgNo, ($ui.DlgTool.Text + '. ' + $ui.DlgDesc.Text + ' ' + $ui.DlgMsg.Text))
     $ui.Overlay.Visibility = 'Visible'
-    $ui.DlgNo.Focus() | Out-Null
+    [void]$ui.DlgNo.Focus()
 }
-function Hide-Confirm { $ui.Overlay.Visibility = 'Collapsed' }
-
+function Hide-Confirm {
+    $ui.Overlay.Visibility = 'Collapsed'
+    if ($script:FocusBack -is [Windows.IInputElement]) { [void]$script:FocusBack.Focus() }
+}
 function Invoke-Tool($tool) {
-    if ($tool.Level -ge 2) { Show-Confirm $tool } else { Start-Tool $tool }
+    if (Test-Switch $tool) { Switch-Tweak $tool; return }
+    if ($tool.Level -ge 1) { Show-Confirm $tool } else { Start-Tool $tool }
+}
+# The answer to the question
+function Resolve-Confirm([switch]$PointFirst) {
+    $tool = $script:PendingTool
+    $script:PendingTool = $null
+    Hide-Confirm
+    if (-not $tool) { return }
+    if ($PointFirst) { Start-Tool $RestoreTool -Next $tool; return }
+    if (Test-Switch $tool) { Start-Change 'on' $tool; return }
+    Start-Tool $tool -Confirmed
+}
+
+# ------------------------------------------------------------------
+# Tweaks as switches, and putting changes back
+# ------------------------------------------------------------------
+# Everything here is done by WinRTP-Core.ps1 in a background runspace
+$CoreCall = @'
+param($core, $homeFolder, $regRoot, $what, $id)
+$ErrorActionPreference = 'Stop'
+. $core
+Set-WrtpHome $homeFolder; Set-WrtpRegRoot $regRoot
+switch ($what) {
+    'read' { $s = @{}; foreach ($k in $WrtpTweaks.Keys) { try { $s[$k] = [bool](Test-WrtpTweak $k) } catch { $s[$k] = $null } }; $s }
+    'on'   { Set-WrtpTweak $id }
+    'off'  { Undo-WrtpTweak $id }
+    'undo' { $e = Get-WrtpChange $id; if ($e) { Undo-WrtpChange $e } }
+}
+'@
+$script:TweakOn = @{}      # label -> $true or $false. Missing while it is not known.
+$script:TweakBusy = @{}
+$script:Switches = @{}     # label -> the parts of its card on this page
+
+function Start-CoreWork([string]$what, [string]$id, [scriptblock]$then, $state = $null, [switch]$Changing) {
+    Start-Work $CoreCall @($CorePath, $script:WrtpHome, $script:WrtpRegRoot, $what, $id) $then $state -Changing:$Changing
+}
+function Test-Switch($tool) { return ($tool.Cat -eq 'tweaks' -and $WrtpTweaks.Contains([string]$tool.Label)) }
+function Update-TweakState {
+    Start-CoreWork 'read' '' {
+        param($out)
+        if ($out.Count -gt 0) { foreach ($k in @($out[0].Keys)) { $script:TweakOn[$k] = $out[0][$k] } }
+        foreach ($k in @($script:Switches.Keys)) { Set-SwitchLook $k }
+    }
+}
+function New-Switch([string]$label) {
+    $sp = New-Object Windows.Controls.StackPanel
+    $sp.Orientation = 'Horizontal'
+    $text = New-Text -Text '' -Size 12 -Color '#A9B1CC' -Weight SemiBold
+    $text.VerticalAlignment = 'Center'
+    $text.Margin = Thk 0 0 9 0
+    [void]$sp.Children.Add($text)
+    $track = New-Object Windows.Controls.Border
+    $track.Width = 40; $track.Height = 22
+    $track.CornerRadius = New-Object Windows.CornerRadius(11)
+    $track.BorderThickness = Thk 1.5
+    $knob = New-Object Windows.Shapes.Ellipse
+    $knob.Width = 12; $knob.Height = 12
+    $knob.Margin = Thk 3 0 3 0
+    $track.Child = $knob
+    [void]$sp.Children.Add($track)
+    $script:Switches[$label] = @{ Text = $text; Track = $track; Knob = $knob; Card = $null }
+    return $sp
+}
+function Set-SwitchLook([string]$label) {
+    $s = $script:Switches[$label]
+    if (-not $s -or -not $s.Card) { return }
+    $on = $script:TweakOn[$label]
+    if ($on) {
+        $s.Track.Background = Brush '#4F6BE8'; $s.Track.BorderBrush = Brush '#7C9CFF'
+        $s.Knob.Fill = Brush '#FFFFFF'; $s.Knob.HorizontalAlignment = 'Right'
+        $s.Text.Text = T 'SwitchOn'; $s.Text.Foreground = Brush '#C7D0FF'
+    } else {
+        $s.Track.Background = Brush '#1C2338'; $s.Track.BorderBrush = Brush '#8790B0'
+        $s.Knob.Fill = Brush '#A9B1CC'; $s.Knob.HorizontalAlignment = 'Left'
+        $s.Text.Text = T 'SwitchOff'; $s.Text.Foreground = Brush '#A9B1CC'
+    }
+    if ($null -eq $on -or $script:TweakBusy[$label]) { $s.Text.Text = '...' }
+    $s.Card.IsChecked = [bool]$on
+}
+function Switch-Tweak($tool) {
+    $label = [string]$tool.Label
+    Set-SwitchLook $label    # a click moves the check mark of the control by itself: show the real state until it changed
+    if ($script:TweakBusy[$label]) { return }
+    if ($Preview) { Set-Status (T 'PreviewOnly') 'info'; return }
+    if ($script:TweakOn[$label]) { Start-Change 'off' $tool }
+    elseif ($tool.Level -ge 1) { Show-Confirm $tool }
+    else { Start-Change 'on' $tool }
+}
+function Get-AfterText([string]$after) {
+    switch ($after) {
+        'restart'  { return (T 'AfterRestart') }
+        'signout'  { return (T 'AfterSignout') }
+        'explorer' { return (T 'AfterExplorer') }
+    }
+    return ''
+}
+function Start-Change([string]$way, $tool) {
+    $label = [string]$tool.Label
+    $script:TweakBusy[$label] = $true
+    Set-SwitchLook $label
+    Start-CoreWork $way $label {
+        param($out, $s)
+        $label = [string]$s.Tool.Label
+        $script:TweakBusy.Remove($label)
+        $r = $out | Select-Object -Last 1
+        $key = 'TurnedOff'; if ($s.Way -eq 'on') { $key = 'TurnedOn' }
+        $result = 'done'; $kind = 'ok'
+        if (-not $r -or $r.State -eq 'failed') { $result = 'failed'; $kind = 'error' } elseif ($r.State -eq 'partly') { $result = 'partly'; $kind = 'warn' }
+        if ($result -eq 'failed') {
+            $why = ''; if ($r) { $why = @($r.Messages) -join ' ' }
+            Set-Status ((T 'TweakFailed') -f (Get-ShownName $s.Tool), $why) $kind
+        } else { Set-Status (((T $key) -f (Get-ShownName $s.Tool)) + '.  ' + (Get-AfterText $r.After)).Trim() $kind }
+        Add-Activity $label ($Str.en[$key] -f $s.Tool.En) ($Str.ar[$key] -f $s.Tool.Ar) $result 0
+        Update-TweakState
+        Update-ActivityPage
+    } @{ Way = $way; Tool = $tool } -Changing
+}
+function Update-ActivityPage {
+    if ($script:CurrentPage -eq 'activity' -and $ui.SearchBox.Text.Length -eq 0) { Show-Activity -KeepScroll }
+}
+
+# Puts one entry of the undo list back
+$script:UndoBusy = @{}
+function Get-ToolByLabel([string]$label) { return ($Tools | Where-Object { $_.Label -eq $label } | Select-Object -First 1) }
+function Get-ChangeName($entry, [string]$lang = $script:Lang) {
+    # The take-ownership entry comes from a menu of two tools
+    $label = [string]$entry.Tool
+    if ($label -eq 'take_ownership') { $label = 'context_menu_mgr' }
+    $tool = Get-ToolByLabel $label
+    if (-not $tool) { return [string]$entry.Title }
+    if ($lang -eq 'ar') { return $tool.Ar }
+    return $tool.En
+}
+function Start-Undo($entry) {
+    if ($Preview) { Set-Status (T 'PreviewOnly') 'info'; return }
+    if ($script:UndoBusy.Count -gt 0) { return }    # one at a time: two changes may touch the same setting
+    $script:UndoBusy[[string]$entry.Id] = $true
+    Set-Status ((T 'PutBackName') -f (Get-ChangeName $entry)) 'info'
+    Update-ActivityPage
+    Start-CoreWork 'undo' ([string]$entry.Id) {
+        param($out, $entry)
+        $script:UndoBusy.Clear()
+        $r = $out | Select-Object -Last 1
+        $name = Get-ChangeName $entry
+        $result = 'done'
+        if (-not $r) { $result = 'failed'; Set-Status ((T 'TweakFailed') -f $name, '') 'error' }
+        elseif ($r.Blocked) {
+            $newer = $r.Blocked
+            Set-Status ((T 'PutBackNewer') -f (Get-ChangeName $newer)) 'warn'
+            Update-ActivityPage
+            return
+        }
+        elseif ($r.Failed -gt 0 -and $r.Restored -eq 0) { $result = 'failed'; Set-Status ((T 'TweakFailed') -f $name, (@($r.Messages) -join ' ')) 'error' }
+        elseif ($r.Failed -gt 0 -or $r.Kept -gt 0) {
+            $result = 'partly'
+            Set-Status ((T 'PutBackPartly') -f $name, $r.Restored, $r.Kept, $r.Failed) 'warn'
+            $ui.StatusText.ToolTip = @($r.Messages) -join "`n"
+        }
+        else {
+            $after = ''
+            if ($WrtpTweaks.Contains([string]$entry.Tool)) { $after = Get-AfterText $WrtpTweaks[[string]$entry.Tool].After }
+            Set-Status (((T 'PutBackName') -f $name) + '  -  ' + (T 'ResDone') + '.  ' + $after).Trim() 'ok'
+        }
+        Add-Activity ([string]$entry.Tool) ($Str.en.PutBackName -f (Get-ChangeName $entry 'en')) ($Str.ar.PutBackName -f (Get-ChangeName $entry 'ar')) $result 0
+        Update-TweakState
+        Update-ActivityPage
+    } $entry -Changing
+}
+
+# RAMMap used to run every hour from a folder that every program could write to. Move it once, if it is still there.
+function Start-OldTaskRepair {
+    if ($Preview) { return }
+    $code = 'param($file) $ErrorActionPreference = "Stop"; . $file; Repair-WrtpOldRamTask'
+    Start-Work $code @((Join-Path $AppRoot 'WinRTP-System.ps1')) { param($out) }
 }
 
 # ------------------------------------------------------------------
@@ -1110,7 +1647,7 @@ function New-StatTile([int]$glyph, [string]$color, [string]$label, [string]$valu
     [void]$dock.Children.Add($chip)
 
     $sp = New-Object Windows.Controls.StackPanel
-    [void]$sp.Children.Add((New-Text -Text $label -Size 11.5 -Color '#7D86A6'))
+    [void]$sp.Children.Add((New-Text -Text $label -Size 11.5 -Color '#8790B0'))
     $v = New-Text -Text $value -Size 14.5 -Color '#F2F4FB' -Weight SemiBold -Trim
     $v.Margin = Thk 0 3 0 3
     $v.ToolTip = $value
@@ -1622,7 +2159,7 @@ $SpecVals = @{
 $SpecTone = @{
     healthy='#34D399'; ok='#34D399'; connected='#34D399'; enabled='#34D399'; activated='#34D399'; on='#34D399'; tpmon='#34D399'; default='#34D399'
     warning='#FBBF24'; notactivated='#FBBF24'; off='#FBBF24'; tpmoff='#FBBF24'; disabled='#FBBF24'
-    unhealthy='#F87171'; disconnected='#7D86A6'; notsupported='#7D86A6'
+    unhealthy='#F87171'; disconnected='#8790B0'; notsupported='#8790B0'
 }
 
 function Format-SpecValue([string]$v) {
@@ -1740,7 +2277,7 @@ function New-PillButton([int]$glyph, [string]$text, [scriptblock]$onClick, [bool
     [void]$sp.Children.Add($t)
     $b.Content = $sp
     $b.IsEnabled = $enabled
-    if (-not $enabled) { $b.Opacity = 0.45 }
+    [Windows.Automation.AutomationProperties]::SetName($b, $text)
     $b.Add_Click($onClick)
     return $b
 }
@@ -1764,7 +2301,7 @@ function New-SpecRow([string]$key, [string]$value) {
         $lbl = New-Text -Text $key.Substring(1) -Size 12.5 -Color '#C9CFE4' -Wrap
         Set-RawFlow $lbl
     } else {
-        $lbl = New-Text -Text (Format-SpecLabel $key) -Size 12.3 -Color '#7D86A6' -Wrap
+        $lbl = New-Text -Text (Format-SpecLabel $key) -Size 12.3 -Color '#8790B0' -Wrap
     }
     $lbl.Margin = Thk 0 0 12 0
     [void]$row.Children.Add($lbl)
@@ -2042,11 +2579,12 @@ function New-DrvButton([int]$glyph, [string]$text, [string]$label, [bool]$primar
     $b.Margin = Thk 0 0 10 10
     $b.Tag = $tool
     if ($tool) { $b.ToolTip = Desc $tool }
+    [Windows.Automation.AutomationProperties]::SetName($b, $text)
     $sp = New-Object Windows.Controls.StackPanel
     $sp.Orientation = 'Horizontal'
     $fg = '#DDE2F2'; $gc = '#FBBF24'
     if ($primary) {
-        $b.Background = $window.FindResource('AccentGrad')
+        $b.Background = $window.FindResource('AccentStrong')
         $fg = '#FFFFFF'; $gc = '#FFFFFF'
         $b.Padding = Thk 8 0 8 0
     } else {
@@ -2078,56 +2616,43 @@ $AppGroupAr = @{
 }
 $script:AppChips = @{}
 $script:AppInstallText = $null
+$script:AppInstallButton = $null
 
-function Set-AppChip($chip, [bool]$on) {
-    $sp = $chip.Child
-    if ($on) {
-        $chip.Background = Brush (Alpha '#22D3EE' '22'); $chip.BorderBrush = Brush '#22D3EE'
-        $sp.Children[0].Text = [string][char]0xE73A; $sp.Children[0].Foreground = Brush '#22D3EE'
-    } else {
-        $chip.Background = Brush '#1C2338'; $chip.BorderBrush = Brush '#2A3152'
-        $sp.Children[0].Text = [string][char]0xE739; $sp.Children[0].Foreground = Brush '#6F7896'
-    }
-}
 function Update-AppCount {
-    if ($script:AppInstallText) { $script:AppInstallText.Text = (T 'AppsInstall') -f $script:AppSel.Count }
+    if (-not $script:AppInstallText) { return }
+    $script:AppInstallText.Text = (T 'AppsInstall') -f $script:AppSel.Count
+    [Windows.Automation.AutomationProperties]::SetName($script:AppInstallButton, $script:AppInstallText.Text)
 }
 function Set-AppSelection([string]$mode) {
     $script:AppSel = @{}
     foreach ($a in $script:AppList) {
         if ($mode -eq 'all' -or ($mode -eq 'ess' -and $a.Pick -eq '1')) { $script:AppSel[$a.Id] = $true }
     }
-    foreach ($k in $script:AppChips.Keys) { Set-AppChip $script:AppChips[$k] ($script:AppSel.ContainsKey($k)) }
+    foreach ($k in $script:AppChips.Keys) { $script:AppChips[$k].IsChecked = $script:AppSel.ContainsKey($k) }
     Update-AppCount
 }
 function New-AppChip($a) {
-    $chip = New-Object Windows.Controls.Border
-    $chip.CornerRadius = New-Object Windows.CornerRadius(10)
-    $chip.BorderThickness = Thk 1
-    $chip.Padding = Thk 12 8 14 8
-    $chip.Margin = Thk 0 0 8 8
-    $chip.Cursor = 'Hand'
+    $chip = New-Object Windows.Controls.Primitives.ToggleButton
+    $chip.Style = $window.FindResource('AppChip')
     $chip.Tag = $a.Id
+    $chip.ToolTip = $a.Id
+    $name = $a.Name
     $sp = New-Object Windows.Controls.StackPanel
     $sp.Orientation = 'Horizontal'
-    $g = New-Glyph 0xE739 14 '#6F7896'
-    $g.Margin = Thk 0 0 9 0
-    [void]$sp.Children.Add($g)
-    $t = New-Text -Text $a.Name -Size 13 -Color '#DDE2F2'
-    $t.VerticalAlignment = 'Center'
-    [void]$sp.Children.Add($t)
+    $label = New-Text -Text $a.Name -Size 13 -Color '#DDE2F2'
+    $label.FlowDirection = 'LeftToRight'    # otherwise 7-Zip reads as Zip-7 in the Arabic window
+    [void]$sp.Children.Add($label)
     if ($a.Note -eq 'Trial') {
         $n = New-Text -Text ('  ' + (T 'AppsTrial')) -Size 11.5 -Color '#FBBF24'
         $n.VerticalAlignment = 'Center'
         [void]$sp.Children.Add($n)
+        $name += '  ' + (T 'AppsTrial')
     }
-    $chip.Child = $sp
-    $chip.ToolTip = $a.Id
-    Set-AppChip $chip ($script:AppSel.ContainsKey($a.Id))
-    $chip.Add_MouseLeftButtonUp({
-        $id = [string]$this.Tag
-        if ($script:AppSel.ContainsKey($id)) { $script:AppSel.Remove($id) } else { $script:AppSel[$id] = $true }
-        Set-AppChip $this ($script:AppSel.ContainsKey($id))
+    $chip.Content = $sp
+    [Windows.Automation.AutomationProperties]::SetName($chip, $name)
+    $chip.IsChecked = $script:AppSel.ContainsKey($a.Id)
+    $chip.Add_Click({
+        if ($this.IsChecked) { $script:AppSel[[string]$this.Tag] = $true } else { $script:AppSel.Remove([string]$this.Tag) }
         Update-AppCount
     })
     $script:AppChips[$a.Id] = $chip
@@ -2135,11 +2660,13 @@ function New-AppChip($a) {
 }
 function Start-AppBundle {
     if ($script:AppSel.Count -eq 0) { Set-Status (T 'AppsPickFirst') 'error'; return }
-    $dir = Join-Path $env:TEMP 'WinRTP'
-    New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    $file = Join-Path $dir 'apps-selection.txt'
-    $ids = @($script:AppList | Where-Object { $script:AppSel.ContainsKey($_.Id) } | ForEach-Object { $_.Id })
-    [IO.File]::WriteAllLines($file, [string[]]$ids)
+    if ($Preview) { Set-Status (T 'PreviewOnly') 'info'; return }
+    # Not in the temp folder: the list is read with administrator rights, so other programs must not be able to change it
+    try {
+        $file = Join-Path (Get-WrtpFolder 'Data') 'apps-selection.txt'
+        $ids = @($script:AppList | Where-Object { $script:AppSel.ContainsKey($_.Id) } | ForEach-Object { $_.Id })
+        [IO.File]::WriteAllLines($file, [string[]]$ids)
+    } catch { Set-Status $_.Exception.Message 'error'; return }
     $tool = [pscustomobject]@{ Cat = 'apps'; Label = 'apps_bundle'; Level = 0; En = 'Apps Bundle'; Ar = 'حزمة البرامج'; EnD = ''; ArD = ''; Arg = ('"' + $file + '"'); Kind = 'bat'; Cmd = ''; Sec = '' }
     Start-Tool $tool
 }
@@ -2204,13 +2731,14 @@ function New-AppsPanel {
     $go.Height = 40
     $go.Margin = Thk 0 14 0 0
     $go.HorizontalAlignment = 'Left'
-    $go.Background = $window.FindResource('AccentGrad')
+    $go.Background = $window.FindResource('AccentStrong')
     $go.Padding = Thk 10 0 10 0
     $gsp = New-Object Windows.Controls.StackPanel
     $gsp.Orientation = 'Horizontal'
     $gg = New-Glyph 0xE896 13 '#FFFFFF'
     $gg.Margin = Thk 0 0 8 0
     [void]$gsp.Children.Add($gg)
+    $script:AppInstallButton = $go
     $script:AppInstallText = New-Text -Text '' -Size 13.5 -Color '#FFFFFF' -Weight SemiBold
     $script:AppInstallText.VerticalAlignment = 'Center'
     [void]$gsp.Children.Add($script:AppInstallText)
@@ -2327,7 +2855,7 @@ function New-DriverPanel {
             [void]$tx.Children.Add((New-Text -Text $nm -Size 13.8 -Color '#F2F4FB' -Weight SemiBold -Wrap))
             [void]$tx.Children.Add((New-Text -Text (Get-DrvProblemText $p.Code) -Size 12.3 -Color $amber))
             if ($p.Hw) {
-                $hw = New-Text -Text $p.Hw -Size 11.5 -Color '#6F7896' -Trim
+                $hw = New-Text -Text $p.Hw -Size 11.5 -Color '#8790B0' -Trim
                 $hw.FontFamily = New-Object Windows.Media.FontFamily 'Cascadia Mono, Consolas'
                 $hw.ToolTip = $p.Hw
                 $hw.Margin = Thk 0 2 0 0
@@ -2365,7 +2893,7 @@ function New-DriverPanel {
     if ($d -and $d.Ok) {
         $fs = @($d.Folders)
         if ($fs.Count -gt 0) { $ft = New-Text -Text ((T 'DrvFolderFound') -f ($fs -join '   |   ')) -Size 12 -Color '#34D399' -Wrap }
-        else { $ft = New-Text -Text (T 'DrvFolderTip') -Size 12 -Color '#7D86A6' -Wrap }
+        else { $ft = New-Text -Text (T 'DrvFolderTip') -Size 12 -Color '#8790B0' -Wrap }
         $ft.Margin = Thk 0 4 0 0
         [void]$sp.Children.Add($ft)
     }
@@ -2483,13 +3011,14 @@ function Show-Home([switch]$KeepScroll) {
         $btn.Margin = Thk 8
         $btn.Padding = Thk 16 0 16 0
         $btn.Tag = $c.Id
+        [Windows.Automation.AutomationProperties]::SetName($btn, (CatName $c))
         $dp = New-Object Windows.Controls.DockPanel
         $dp.VerticalAlignment = 'Center'
         $ch = New-Chip $c.Glyph $c.Color 42
         $ch.Margin = Thk 0 0 14 0
         [Windows.Controls.DockPanel]::SetDock($ch, 'Left')
         [void]$dp.Children.Add($ch)
-        $arrow = New-Glyph 0xE76C 12 '#5F6887'
+        $arrow = New-Glyph 0xE76C 12 '#8790B0'
         if ($script:Lang -eq 'ar') { $arrow.Text = [string][char]0xE76B }
         [Windows.Controls.DockPanel]::SetDock($arrow, 'Right')
         [void]$dp.Children.Add($arrow)
@@ -2535,6 +3064,7 @@ function Show-Category([string]$id, [switch]$KeepScroll) {
         }
         [void]$wrap.Children.Add((New-ToolCard $t))
     }
+    if ($script:Switches.Count -gt 0) { Update-TweakState }
     $ui.Body.Content = $root
     if ($KeepScroll) { $ui.Body.UpdateLayout(); $ui.Body.ScrollToVerticalOffset($offset) } else { $ui.Body.ScrollToTop() }
 }
@@ -2562,9 +3092,148 @@ function Show-Search([string]$q) {
         $wrap = New-Wrap
         foreach ($t in $hits) { [void]$wrap.Children.Add((New-ToolCard $t)) }
         [void]$root.Children.Add($wrap)
+        if ($script:Switches.Count -gt 0) { Update-TweakState }
     }
     $ui.Body.Content = $root
     $ui.Body.ScrollToTop()
+}
+
+# ------------------------------------------------------------------
+# Undo & activity
+# ------------------------------------------------------------------
+function Format-When([string]$time) {
+    $d = [datetime]::MinValue
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    if (-not [datetime]::TryParse($time, $inv, [Globalization.DateTimeStyles]::None, [ref]$d)) { return $time }
+    $day = $d.ToString('yyyy-MM-dd', $inv)
+    if ($d.Date -eq (Get-Date).Date) { $day = T 'Today' }
+    if ($d.Date -eq (Get-Date).Date.AddDays(-1)) { $day = T 'Yesterday' }
+    return ($day + '  ' + $d.ToString('HH:mm', $inv))
+}
+function Format-Duration([int]$seconds) {
+    if ($seconds -le 0) { return '' }
+    if ($seconds -lt 90) { return ((T 'Seconds') -f $seconds) }
+    return ((T 'Minutes') -f [Math]::Round($seconds / 60))
+}
+function New-ActivityChip([string]$label) {
+    if ($label -eq 'take_ownership') { $label = 'context_menu_mgr' }
+    $tool = Get-ToolByLabel $label
+    $glyph = 0xE90F; $color = '#7C9CFF'
+    if ($tool -and $CatMap[$tool.Cat]) { $glyph = $CatMap[$tool.Cat].Glyph; $color = $CatMap[$tool.Cat].Color }
+    $chip = New-Chip $glyph $color 36
+    $chip.Margin = Thk 0 0 14 0
+    $chip.VerticalAlignment = 'Center'
+    [Windows.Controls.DockPanel]::SetDock($chip, 'Left')
+    return $chip
+}
+# One card that holds a list of rows
+function New-ListCard($rows) {
+    $card = New-Object Windows.Controls.Border
+    $card.CornerRadius = New-Object Windows.CornerRadius(14)
+    $card.Background = Brush '#141A2C'
+    $card.BorderBrush = Brush '#20273F'
+    $card.BorderThickness = Thk 1
+    $card.Padding = Thk 18 4 18 4
+    $card.Margin = Thk 8 2 8 8
+    $sp = New-Object Windows.Controls.StackPanel
+    foreach ($row in $rows) {
+        if ($sp.Children.Count -gt 0) {
+            $line = New-Object Windows.Controls.Border
+            $line.Height = 1
+            $line.Background = Brush '#20273F'
+            [void]$sp.Children.Add($line)
+        }
+        $row.Margin = Thk 0 12 0 12
+        [void]$sp.Children.Add($row)
+    }
+    $card.Child = $sp
+    return $card
+}
+function New-EmptyCard([int]$glyph, [string]$title, [string]$sub) {
+    $row = New-Object Windows.Controls.DockPanel
+    $chip = New-Chip $glyph '#7C9CFF' 40
+    $chip.Margin = Thk 0 0 14 0
+    [Windows.Controls.DockPanel]::SetDock($chip, 'Left')
+    [void]$row.Children.Add($chip)
+    $st = New-Object Windows.Controls.StackPanel
+    $st.VerticalAlignment = 'Center'
+    [void]$st.Children.Add((New-Text -Text $title -Size 14 -Color '#F2F4FB' -Weight SemiBold))
+    [void]$st.Children.Add((New-Text -Text $sub -Size 12.5 -Color '#8790B0' -Wrap))
+    [void]$row.Children.Add($st)
+    return (New-ListCard @($row))
+}
+function New-ChangeRow($entry) {
+    $name = Get-ChangeName $entry
+    $row = New-Object Windows.Controls.DockPanel
+    [void]$row.Children.Add((New-ActivityChip $entry.Tool))
+    $text = T 'PutBack'
+    if ($script:UndoBusy.ContainsKey([string]$entry.Id)) { $text = T 'PuttingBack' }
+    $btn = New-PillButton 0xE7A7 $text { Start-Undo $this.Tag } ($script:UndoBusy.Count -eq 0)
+    $btn.Tag = $entry
+    $btn.Height = 36
+    $btn.Background = Brush '#262E4A'
+    $btn.VerticalAlignment = 'Center'
+    $btn.Margin = Thk 14 0 0 0
+    [Windows.Automation.AutomationProperties]::SetName($btn, ((T 'PutBackName') -f $name))
+    [Windows.Controls.DockPanel]::SetDock($btn, 'Right')
+    [void]$row.Children.Add($btn)
+    $st = New-Object Windows.Controls.StackPanel
+    $st.VerticalAlignment = 'Center'
+    [void]$st.Children.Add((New-Text -Text $name -Size 14 -Color '#F2F4FB' -Weight SemiBold -Trim))
+    $items = @($entry.Items)
+    $count = T 'ItemsOne'
+    if ($items.Count -ne 1) { $count = (T 'ItemsMany') -f $items.Count }
+    $sub = New-Text -Text ((Format-When $entry.Time) + '   ' + [char]0x00B7 + '   ' + $count) -Size 12.3 -Color '#8790B0' -Trim
+    $sub.Margin = Thk 0 2 0 0
+    [void]$st.Children.Add($sub)
+    [void]$row.Children.Add($st)
+    $row.ToolTip = (@($items | ForEach-Object { Get-WrtpItemText $_ }) -join "`n")
+    return $row
+}
+function New-HistoryRow($h) {
+    $row = New-Object Windows.Controls.DockPanel
+    [void]$row.Children.Add((New-ActivityChip $h.Tool))
+    $look = $ResultLook[[string]$h.Result]
+    if (-not $look) { $look = $ResultLook['closed'] }
+    $badge = New-Badge (T $look.Key) $look.Color
+    $badge.VerticalAlignment = 'Center'
+    $badge.Margin = Thk 14 0 0 0
+    [Windows.Controls.DockPanel]::SetDock($badge, 'Right')
+    [void]$row.Children.Add($badge)
+    $st = New-Object Windows.Controls.StackPanel
+    $st.VerticalAlignment = 'Center'
+    [void]$st.Children.Add((New-Text -Text (Get-ShownName $h) -Size 13.5 -Color '#E6E9F5' -Trim))
+    $when = Format-When $h.Time
+    $took = Format-Duration $h.Seconds
+    if ($took) { $when += '   ' + [char]0x00B7 + '   ' + $took }
+    $sub = New-Text -Text $when -Size 12 -Color '#8790B0' -Trim
+    $sub.Margin = Thk 0 2 0 0
+    [void]$st.Children.Add($sub)
+    [void]$row.Children.Add($st)
+    return $row
+}
+function Show-Activity([switch]$KeepScroll) {
+    $offset = $ui.Body.VerticalOffset
+    Reset-Body
+    Set-Header (T 'ActivityNav') (T 'ActivitySub')
+    $root = New-Object Windows.Controls.StackPanel
+
+    $h = New-SectionHeader (T 'ChangesTitle')
+    $h.Margin = Thk 8 0 8 6
+    [void]$root.Children.Add($h)
+    $changes = @(Get-WrtpChanges)
+    [array]::Reverse($changes)
+    if ($changes.Count -eq 0) { [void]$root.Children.Add((New-EmptyCard 0xE7A7 (T 'ChangesEmpty') (T 'ChangesEmptySub'))) }
+    else { [void]$root.Children.Add((New-ListCard @($changes | ForEach-Object { New-ChangeRow $_ }))) }
+
+    [void]$root.Children.Add((New-SectionHeader (T 'HistoryTitle')))
+    $runs = @(Get-WrtpHistory)
+    [array]::Reverse($runs)
+    if ($runs.Count -eq 0) { [void]$root.Children.Add((New-EmptyCard 0xE81C (T 'HistoryEmpty') (T 'HistoryEmptySub'))) }
+    else { [void]$root.Children.Add((New-ListCard @($runs | ForEach-Object { New-HistoryRow $_ }))) }
+
+    $ui.Body.Content = $root
+    if ($KeepScroll) { $ui.Body.UpdateLayout(); $ui.Body.ScrollToVerticalOffset($offset) } else { $ui.Body.ScrollToTop() }
 }
 
 function New-BrandChip($c, [double]$size) {
@@ -2585,6 +3254,7 @@ function New-BrandChip($c, [double]$size) {
 
 function Open-Link([string]$url) {
     if ($url -notmatch '^(https?://|mailto:|tel:)') { $url = 'https://' + $url }
+    if ($Preview) { Set-Status (T 'PreviewOnly') 'info'; return }
     try { Start-Process $url; Set-Status ((T 'Opened') -f $url) 'info' } catch { Set-Status $_.Exception.Message 'error' }
 }
 
@@ -2672,13 +3342,14 @@ function Show-Contact {
             $btn.Padding = Thk 16 0 16 0
             $btn.Tag = $c.Url
             $btn.ToolTip = $c.Url
+            [Windows.Automation.AutomationProperties]::SetName($btn, $c.Name)
             $row = New-Object Windows.Controls.DockPanel
             $row.VerticalAlignment = 'Center'
             $chip = New-BrandChip $c 44
             $chip.Margin = Thk 0 0 14 0
             [Windows.Controls.DockPanel]::SetDock($chip, 'Left')
             [void]$row.Children.Add($chip)
-            $arrow = New-Glyph 0xE8A7 13 '#5F6887'
+            $arrow = New-Glyph 0xE8A7 13 '#8790B0'
             [Windows.Controls.DockPanel]::SetDock($arrow, 'Right')
             [void]$row.Children.Add($arrow)
             $st = New-Object Windows.Controls.StackPanel
@@ -2703,19 +3374,21 @@ function Show-Contact {
 function Show-Page([string]$id) {
     $script:CurrentPage = $id
     if ($ui.SearchBox.Text.Length -gt 0) { $script:SuppressSearch = $true; $ui.SearchBox.Text = ''; $script:SuppressSearch = $false }
-    if ($id -eq 'home') { Show-Home } elseif ($id -eq 'contact') { Show-Contact } else { Show-Category $id }
+    if ($id -eq 'home') { Show-Home } elseif ($id -eq 'contact') { Show-Contact } elseif ($id -eq 'activity') { Show-Activity } else { Show-Category $id }
 }
 
 function Select-Nav([string]$id) {
     $NavButtons[$id].IsChecked = $true
+    $NavButtons[$id].BringIntoView()
     Show-Page $id
 }
 
-function Refresh-View {
+function Update-View {
     $q = $ui.SearchBox.Text
     if ($q -and $q.Trim().Length -gt 0) { Show-Search $q }
     elseif ($script:CurrentPage -eq 'home') { Show-Home }
     elseif ($script:CurrentPage -eq 'contact') { Show-Contact }
+    elseif ($script:CurrentPage -eq 'activity') { Show-Activity }
     else { Show-Category $script:CurrentPage }
 }
 
@@ -2743,13 +3416,14 @@ function Add-NavItem([string]$id, [int]$glyph, [string]$color) {
 }
 
 Add-NavItem 'home' 0xE80F '#C7D0FF'
+Add-NavItem 'activity' 0xE7A7 '#34D399'
 foreach ($c in $Categories) { Add-NavItem $c.Id $c.Glyph $c.Color }
 Add-NavItem 'contact' 0xE77B '#8EA6FF'
 
 # ------------------------------------------------------------------
 # Language
 # ------------------------------------------------------------------
-function Apply-Language {
+function Set-WindowLanguage {
     if ($script:Lang -eq 'ar') {
         $window.FlowDirection = 'RightToLeft'
         $window.FontFamily = New-Object Windows.Media.FontFamily 'Segoe UI'
@@ -2768,9 +3442,18 @@ function Apply-Language {
     $ui.SearchHint.Text = T 'SearchHint'
     $ui.StatusRight.Text = ('v' + $Version + ' GUI Edition  ·  ' + $CreatedBy)
     $NavLabels['home'].Text = T 'Home'
+    $NavLabels['activity'].Text = T 'ActivityNav'
     foreach ($c in $Categories) { $NavLabels[$c.Id].Text = CatName $c }
-    Set-Status (T 'Ready') 'ok'
-    Refresh-View
+    # What a screen reader says for the parts that show only an icon or a picture with text
+    $names = @{
+        BtnRestore = T 'RestorePoint'; BtnLang = T 'Language'; BtnConsole = T 'Console'; SearchBox = T 'SearchHint'
+        BtnMin = T 'Minimize'; BtnMax = T 'Maximize'; BtnClose = T 'Close'
+    }
+    foreach ($n in $names.Keys) { [Windows.Automation.AutomationProperties]::SetName($ui[$n], $names[$n]) }
+    foreach ($n in $NavButtons.Keys) { [Windows.Automation.AutomationProperties]::SetName($NavButtons[$n], $NavLabels[$n].Text) }
+    foreach ($n in 'BtnMin', 'BtnMax', 'BtnClose') { $ui[$n].ToolTip = $names[$n] }
+    if ($Preview) { Set-Status (T 'Preview') 'info' } else { Set-Status (T 'Ready') 'ok' }
+    Update-View
 }
 
 # ------------------------------------------------------------------
@@ -2780,13 +3463,13 @@ $script:SuppressSearch = $false
 $ui.SearchBox.Add_TextChanged({
     if ($ui.SearchBox.Text.Length -gt 0) { $ui.SearchHint.Visibility = 'Collapsed' } else { $ui.SearchHint.Visibility = 'Visible' }
     if ($script:SuppressSearch) { return }
-    Refresh-View
+    Update-View
 })
 
 $ui.BtnLang.Add_Click({
     if ($script:Lang -eq 'ar') { $script:Lang = 'en' } else { $script:Lang = 'ar' }
     Save-Settings
-    Apply-Language
+    Set-WindowLanguage
 })
 $ui.CreditCard.Add_MouseLeftButtonUp({ Select-Nav 'contact' })
 $sideBrush = Get-AvatarBrush
@@ -2796,21 +3479,26 @@ if ($sideBrush) {
 }
 $ui.BtnRestore.Add_Click({ Start-Tool $RestoreTool })
 $ui.BtnConsole.Add_Click({
-    if (Test-Path -LiteralPath $BatPath) {
-        Start-Process -FilePath $env:ComSpec -ArgumentList ('/c ""' + $BatPath + '""') -WorkingDirectory $AppRoot
-    } else { Set-Status (T 'Missing') 'error' }
+    if ($Preview) { Set-Status (T 'PreviewOnly') 'info'; return }
+    if (Test-Path -LiteralPath $BatPath) { [void](Start-ToolProcess $env:ComSpec ('/c ""' + $BatPath + '""')) } else { Set-Status (T 'Missing') 'error' }
 })
 
-$ui.DlgYes.Add_Click({ Hide-Confirm; if ($script:PendingTool) { Start-Tool $script:PendingTool } })
+$ui.DlgYes.Add_Click({ Resolve-Confirm })
 $ui.DlgNo.Add_Click({ Hide-Confirm })
-$ui.DlgRestore.Add_Click({ Hide-Confirm; Start-Tool $RestoreTool })
+$ui.DlgRestore.Add_Click({ Resolve-Confirm -PointFirst })
 
 $ui.BtnMin.Add_Click({ $window.WindowState = 'Minimized' })
 $ui.BtnMax.Add_Click({
     if ($window.WindowState -eq 'Maximized') { $window.WindowState = 'Normal' } else { $window.WindowState = 'Maximized' }
 })
 $ui.BtnClose.Add_Click({ $window.Close() })
+$window.Add_Closing({
+    param($s, $e)
+    if (@($script:Jobs | Where-Object { $_.Changing }).Count -gt 0) { $e.Cancel = $true; Set-Status (T 'WaitBusy') 'warn' }
+})
 $window.Add_Closed({
+    $WorkTimer.Stop()
+    foreach ($j in $script:Jobs) { try { [void]$j.PS.BeginStop($null, $null) } catch { } }
     if ($script:SpecTimer) { $script:SpecTimer.Stop() }
     if ($script:SpecPS) { try { [void]$script:SpecPS.BeginStop($null, $null) } catch { } }
     if ($script:DrvTimer) { $script:DrvTimer.Stop() }
@@ -2829,7 +3517,7 @@ $window.Add_StateChanged({
 $window.Add_PreviewKeyDown({
     param($s, $e)
     $ctrl = ([Windows.Input.Keyboard]::Modifiers -band [Windows.Input.ModifierKeys]::Control) -ne 0
-    if ($ctrl -and $e.Key -eq 'F') { $ui.SearchBox.Focus() | Out-Null; $ui.SearchBox.SelectAll(); $e.Handled = $true; return }
+    if ($ctrl -and $e.Key -eq 'F' -and $ui.Overlay.Visibility -ne 'Visible') { $ui.SearchBox.Focus() | Out-Null; $ui.SearchBox.SelectAll(); $e.Handled = $true; return }
     if ($e.Key -eq 'Escape') {
         if ($ui.Overlay.Visibility -eq 'Visible') { Hide-Confirm; $e.Handled = $true }
         elseif ($ui.SearchBox.Text.Length -gt 0) { $ui.SearchBox.Text = ''; $e.Handled = $true }
@@ -2837,7 +3525,13 @@ $window.Add_PreviewKeyDown({
 })
 
 $ui.Body.Add_SizeChanged({ Update-ItemWidth })
+# A window larger than the screen would hide its buttons
+$area = [Windows.SystemParameters]::WorkArea
+$window.Width = [Math]::Max($window.MinWidth, [Math]::Min($window.Width, $area.Width))
+$window.Height = [Math]::Max($window.MinHeight, [Math]::Min($window.Height, $area.Height))
+
 $window.Add_ContentRendered({
+    Start-OldTaskRepair
     Start-SpecScan
     Start-DriverScan
     $window.Dispatcher.BeginInvoke([Action]{
@@ -2852,7 +3546,8 @@ $window.Add_ContentRendered({
 try {
     $NavButtons['home'].IsChecked = $true
     $script:CurrentPage = 'home'
-    Apply-Language
+    Set-WindowLanguage
+    if ($Load) { return }
     [void]$window.ShowDialog()
 } catch {
     [System.Windows.MessageBox]::Show("WinRTP GUI failed to start:`n`n" + $_.Exception.Message, 'WinRTP', 'OK', 'Error') | Out-Null
