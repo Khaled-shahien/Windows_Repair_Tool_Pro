@@ -36,6 +36,8 @@ Describe 'WinRTP-System' {
         Mock Start-Sleep { }
         Mock Get-WrtpDrives { @((New-Drive 'C' $true), (New-Drive 'D' $false), (New-Drive 'E' $false 'FAT32')) }
         Mock Get-WrtpSystemLetter { 'C' }
+        # A PC that can hibernate, whether or not the one that runs the tests can
+        Mock Test-WrtpHibernation { (Get-WrtpReg 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' 'HibernateEnabled').Text -ne '0' }
     }
     BeforeEach { Use-Scratch; $script:Said = @(); $script:Real.Clear(); Set-Answer }
     AfterEach { Remove-Scratch }
@@ -492,8 +494,10 @@ Describe 'WinRTP-System' {
             Mock Test-WrtpServiceRunning { $true }
             Mock Stop-Service { }
             Mock Start-Service { $script:started += $Name }
+            Mock Rename-Item { }
             Set-Answer 'y'
             Invoke-WrtpWinUpdate | Should -Be 1
+            Should -Invoke Rename-Item -Times 0 -Exactly
             $script:started.Count | Should -Be 4
             $script:Real.Count | Should -Be 0
         }
@@ -774,6 +778,13 @@ Describe 'WinRTP-System' {
             Set-WrtpReg ($WrtpDeviceGuard + '\Scenarios\HypervisorEnforcedCodeIntegrity') 'Enabled' 'DWord' '0'
             Invoke-WrtpUndoTweaks | Should -Be 5
             Get-Said | Should -Match 'Memory Integrity is off'
+        }
+        It 'turns everything off without an error on a PC that cannot hibernate' {
+            Mock Test-WrtpHibernation { $false }
+            Mock Invoke-WrtpNative { New-Result 1 }
+            Set-Answer 'y' 'y'
+            Invoke-WrtpUndoTweaks | Should -Be 0
+            Get-Said | Should -Match 'Hibernation is not available on this PC'
         }
         It 'undoes the change that was picked from the list' {
             [void](Set-WrtpTweak 'tweak_menu_delay'); [void](Set-WrtpTweak 'tweak_lock_screen')

@@ -264,6 +264,9 @@ Describe 'WinRTP-Core' {
             Set-WrtpReg 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' 'HibernateEnabled' 'DWord' '0'
             Test-WrtpHibernation | Should -BeFalse
         }
+        It 'is on only when Windows keeps its file for it' {
+            Test-WrtpHibernation | Should -Be (@(Get-ChildItem -LiteralPath ($env:SystemDrive + '\') -Force -Filter 'hiberfil.sys').Count -eq 1)
+        }
     }
 
     Context 'Power plans' {
