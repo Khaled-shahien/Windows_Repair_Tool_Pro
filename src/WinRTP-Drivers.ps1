@@ -21,6 +21,18 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
+# How it ended: the exit code is built from these at the end of the file
+$script:Worked = 0
+$script:NotWorked = 0
+$script:NeedsRestart = $false
+function Add-Outcome([bool]$ok) { if ($ok) { $script:Worked++ } else { $script:NotWorked++ } }
+# 0 done, 1 failed, 3 restart needed, 4 partly done, 5 nothing was changed
+function Get-ExitCode {
+    if ($script:NeedsRestart) { return 3 }
+    if ($script:NotWorked -gt 0) { if ($script:Worked -gt 0) { return 4 }; return 1 }
+    if ($script:Worked -gt 0) { return 0 }
+    return 5
+}
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
 
 # ------------------------------------------------------------------
@@ -332,7 +344,10 @@ function Install-FromFolder([string]$folder, $problems, [bool]$askAll = $true) {
         $a = Read-Choice ('Add ALL ' + $infs.Count + ' drivers to Windows anyway (Windows will use only the ones that fit)? [Y/N]:')
         if (-not (Test-Yes $a $false)) { return 0 }
         Write-Step 'Installing all drivers from the folder...'
-        & pnputil.exe /add-driver (Join-Path $folder '*.inf') /subdirs /install
+        & pnputil.exe /add-driver (Join-Path $folder '*.inf') /subdirs /install | Out-Host
+        # 259 = nothing newer for this PC, 3010 = restart needed
+        if ($LASTEXITCODE -eq 3010) { $script:NeedsRestart = $true }
+        Add-Outcome (@(0, 259, 3010) -contains $LASTEXITCODE)
         return $infs.Count
     }
 
@@ -341,8 +356,9 @@ function Install-FromFolder([string]$folder, $problems, [bool]$askAll = $true) {
     foreach ($m in $toInstall) {
         Write-Line ('   ' + $m.Name) 'White'
         $out = & pnputil.exe /add-driver $m.FullName /install 2>&1
-        if ($LASTEXITCODE -eq 0 -or $LASTEXITCODE -eq 3010) { $ok++; Write-Line '     installed' 'Green' }
-        else { Write-Line ('     not installed (pnputil code ' + $LASTEXITCODE + ')') 'DarkYellow' }
+        if ($LASTEXITCODE -eq 3010) { $script:NeedsRestart = $true }
+        if ($LASTEXITCODE -eq 0 -or $LASTEXITCODE -eq 3010) { $ok++; Add-Outcome $true; Write-Line '     installed' 'Green' }
+        else { Add-Outcome $false; Write-Line ('     not installed (pnputil code ' + $LASTEXITCODE + ')') 'DarkYellow' }
     }
     return $ok
 }
@@ -361,6 +377,7 @@ function Install-WindowsUpdateDrivers([bool]$ask = $true) {
         $searcher.Online = $true
         $result = $searcher.Search("IsInstalled=0 and Type='Driver' and IsHidden=0")
     } catch {
+        Add-Outcome $false
         Write-Line ('[X] Windows Update search failed: ' + $_.Exception.Message) 'Red'
         Write-Line '    Check the internet connection, or run "Deep Repair Windows Update" from Repair OS.' 'Yellow'
         return 0
@@ -414,6 +431,7 @@ function Install-WindowsUpdateDrivers([bool]$ask = $true) {
         $inst.Updates = $coll
         $res = $inst.Install()
     } catch {
+        Add-Outcome $false
         Write-Line ('[X] Install failed: ' + $_.Exception.Message) 'Red'
         return 0
     }
@@ -421,6 +439,7 @@ function Install-WindowsUpdateDrivers([bool]$ask = $true) {
     for ($i = 0; $i -lt $coll.Count; $i++) {
         $rc = $res.GetUpdateResult($i).ResultCode
         $t = $coll.Item($i).Title
+        Add-Outcome ($rc -eq 2 -or $rc -eq 3)
         if ($rc -eq 2 -or $rc -eq 3) { $ok++; Write-Line ('   [OK] ' + $t) 'Green' }
         else { Write-Line ('   [X]  ' + $t + '  (result ' + $rc + ')') 'Red' }
     }
@@ -607,12 +626,18 @@ function Save-File([string]$url, [string]$target) {
         Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $target -TimeoutSec 7200
         return $true
     } catch {
+        Add-Outcome $false
         Write-Line ('[X] Download failed: ' + $_.Exception.Message) 'Red'
         if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue }
         return $false
     }
 }
 
+# True when the file is intact and signed by this company
+function Test-Signer([string]$path, [string]$company) {
+    try { $sig = Get-AuthenticodeSignature -LiteralPath $path -ErrorAction Stop } catch { return $false }
+    return ($sig.Status -eq 'Valid' -and $sig.SignerCertificate.Subject -match ('(^|,\s*)O="?' + [regex]::Escape($company) + '"?(,|$)'))
+}
 # 'Microsoft' = intact and signed by Microsoft, 'Damaged' = changed or incomplete, 'Unknown' = anything else
 function Get-PackTrust([string]$path) {
     try { $sig = Get-AuthenticodeSignature -LiteralPath $path -ErrorAction Stop } catch { return 'Unknown' }
@@ -627,6 +652,7 @@ function Confirm-SurfaceMsi([string]$msi) {
     switch (Get-PackTrust $msi) {
         'Microsoft' { Write-Line '[OK] Signed by Microsoft.' 'Green'; return $true }
         'Damaged' {
+            Add-Outcome $false
             Write-Line '[X] This file was changed or did not download completely, so it was not installed.' 'Red'
             Write-Line ('    Delete it and run this tool again: ' + $msi) 'Yellow'
             return $false
@@ -652,7 +678,9 @@ function Install-SurfaceMsi([string]$msi) {
         1638    { Write-Line '[OK] This version (or a newer one) is already installed.' 'Green' }
         default { Write-Line ('[X] msiexec finished with code ' + $p.ExitCode + '. Log: ' + $log) 'Red' }
     }
-    return ($p.ExitCode -eq 0 -or $p.ExitCode -eq 3010 -or $p.ExitCode -eq 1638)
+    $ok = (@(0, 1638, 3010) -contains $p.ExitCode)
+    if ($p.ExitCode -ne 1602) { Add-Outcome $ok }
+    return $ok
 }
 
 # Downloads (or reuses) the right .msi for a model; installs it when $install is set
@@ -809,12 +837,16 @@ function Find-FirstFile([string[]]$paths) {
 function Install-WingetPackage([string]$id, [string]$source = 'winget') {
     if (-not (Get-Command winget.exe -ErrorAction SilentlyContinue)) {
         Write-Line '[X] Winget (App Installer) is not available on this PC.' 'Red'
+        Add-Outcome $false
         return $false
     }
     Write-Step ('Installing ' + $id + ' from the official source (winget)...')
-    & winget.exe install --id $id --exact --source $source --silent --accept-source-agreements --accept-package-agreements
-    # -1978335189 = already installed / no newer version
-    return ($LASTEXITCODE -eq 0 -or $LASTEXITCODE -eq -1978335189 -or $LASTEXITCODE -eq 1168)
+    # Out-Host: winget's own text must not become part of the answer of this function
+    & winget.exe install --id $id --exact --source $source --silent --accept-source-agreements --accept-package-agreements | Out-Host
+    # -1978335189 and -1978335135 = already installed, no newer version
+    $ok = (@(0, -1978335189, -1978335135) -contains $LASTEXITCODE)
+    Add-Outcome $ok
+    return $ok
 }
 
 # ---------------- Dell ----------------
@@ -835,7 +867,11 @@ function Invoke-DellOfficial([bool]$bios) {
         [void](Install-WingetPackage 'Dell.CommandUpdate.Universal')
         $cli = Get-DellCli
     }
-    if (-not $cli) { Write-Line '[X] Dell Command | Update could not be installed. Opening the Dell drivers page.' 'Red'; return $false }
+    if (-not $cli) {
+        Write-Line '[X] Dell Command | Update could not be installed. Opening the Dell drivers page.' 'Red'
+        Start-Process 'https://www.dell.com/support/home/'
+        return $false
+    }
     Write-Line ''
     $what = 'drivers, apps'
     if ($bios) { $what = 'drivers, apps, BIOS, firmware' }
@@ -846,14 +882,14 @@ function Invoke-DellOfficial([bool]$bios) {
     if ($c -eq '2') {
         Write-Step 'Downloading and installing the Dell base drivers for this model...'
         & $cli /configure -advancedDriverRestore=enable -silent | Out-Null
-        & $cli /driverInstall -reboot=disable ('-outputLog=' + $log)
+        & $cli /driverInstall -reboot=disable ('-outputLog=' + $log) | Out-Host
     } else {
         $types = 'driver,application,others'
         if ($bios) { $types = 'bios,firmware,driver,application,others' }
         Write-Step 'Dell Command | Update is checking and installing official Dell updates...'
         $args2 = @('/applyUpdates', '-reboot=disable', ('-updateType=' + $types), ('-outputLog=' + $log))
         if ($bios) { $args2 += '-autoSuspendBitLocker=enable' }
-        & $cli @args2
+        & $cli @args2 | Out-Host
     }
     $rc = $LASTEXITCODE
     $msg = $DellCodes[[int]$rc]
@@ -863,7 +899,9 @@ function Invoke-DellOfficial([bool]$bios) {
     Write-Line ('[Dell] ' + $msg) $color
     Write-Line ('       Log: ' + $log) 'DarkGray'
     if ($rc -eq 1) { $script:NeedsRestart = $true }
-    return (@(0, 1, 500) -contains $rc)
+    $ok = (@(0, 1, 500) -contains $rc)
+    Add-Outcome $ok
+    return $ok
 }
 
 # ---------------- HP ----------------
@@ -886,6 +924,12 @@ function Invoke-HPOfficial([bool]$bios, $pc) {
         $exe = Get-HpiaExe
     }
     if (-not $exe) { Write-Line '[X] HP Image Assistant could not be installed.' 'Red'; return $false }
+    # C:\SWSetup can be changed by other programs, and this file is started as Administrator
+    if (-not (Test-Signer $exe 'HP Inc.')) {
+        Write-Line ('[X] This copy is not signed by HP, so it was not started: ' + $exe) 'Red'
+        Add-Outcome $false
+        return $false
+    }
     $cat = 'Drivers,Software'
     if ($bios) { $cat = 'Drivers,Software,BIOS,Firmware' }
     $work = Join-Path $env:ProgramData 'WinRTP\HPIA'
@@ -905,6 +949,7 @@ function Invoke-HPOfficial([bool]$bios, $pc) {
     Write-Line ('[HP] ' + $msg) $color
     Write-Line ('     Report: ' + $report) 'DarkGray'
     if ($rc -eq 3010) { $script:NeedsRestart = $true }
+    Add-Outcome $ok
     if ($rc -eq 4096) {
         Write-Line '     For HP home models (Pavilion, Envy, Omen, Victus) HP Support Assistant is the official tool.' 'Yellow'
         $a = Read-Choice 'Install HP Support Assistant now? [Y/N]:'
@@ -1076,7 +1121,8 @@ function Install-VendorTool($opt) {
         return
     }
     Write-Step ('Installing ' + $opt.Name + '...')
-    & winget.exe install --id $opt.Id --exact --source $opt.Src --accept-source-agreements --accept-package-agreements
+    & winget.exe install --id $opt.Id --exact --source $opt.Src --accept-source-agreements --accept-package-agreements | Out-Host
+    Add-Outcome (@(0, -1978335189, -1978335135) -contains $LASTEXITCODE)
     if ($LASTEXITCODE -eq 0) {
         Write-Line '[OK] Installed. Open it from the Start menu and run its "Check for updates" / "Scan" option.' 'Green'
     } else {
@@ -1117,7 +1163,8 @@ function Show-VendorMenu($pc) {
 # ------------------------------------------------------------------
 # Actions
 # ------------------------------------------------------------------
-$script:NeedsRestart = $false
+# Loaded by the tests: nothing runs
+if ($MyInvocation.InvocationName -eq '.') { return }
 if (-not (Test-IsAdmin)) {
     Write-Line '[!] Not running as Administrator: installing drivers will fail. Start WinRTP as Administrator.' 'Red'
 }
@@ -1197,12 +1244,12 @@ switch ($Action) {
 
         $a = Read-Choice 'Create a restore point first (recommended)? [Y/N]:'
         if (Test-Yes $a $true) {
-            Write-Step 'Creating a restore point...'
-            try {
-                Enable-ComputerRestore -Drive ($env:SystemDrive + '\') -ErrorAction SilentlyContinue
-                Checkpoint-Computer -Description 'WinRTP - before driver install' -RestorePointType 'DEVICE_DRIVER_INSTALL' -ErrorAction Stop
-                Write-Line '   Restore point created.' 'Green'
-            } catch { Write-Line ('   Skipped: ' + $_.Exception.Message) 'DarkYellow' }
+            # The system engine checks that Windows really made it: by itself Windows skips a second one on the same day
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path (Split-Path -Parent $PSCommandPath) 'WinRTP-System.ps1') -Action create_restore_point | Out-Host
+            if ($LASTEXITCODE -ne 0) {
+                $a = Read-Choice 'There is no new restore point. Install drivers anyway? [y/N]:'
+                if (-not (Test-Yes $a $false)) { exit 2 }
+            }
         }
 
         # 1) drivers Windows already has
@@ -1262,4 +1309,4 @@ switch ($Action) {
         if ($script:NeedsRestart) { Write-Line ''; Write-Line '[!] Restart the PC to finish installing the drivers.' 'Yellow' }
     }
 }
-exit 0
+exit (Get-ExitCode)

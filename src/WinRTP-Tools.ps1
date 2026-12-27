@@ -17,7 +17,9 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$Host.UI.RawUI.WindowTitle = 'WinRTP - Technician Tools | Created By Eng / Khaled Shahien'
+. (Join-Path (Split-Path -Parent $PSCommandPath) 'WinRTP-Core.ps1')
+# 0 done, 1 failed, 2 cancelled, 4 partly done, 5 looked only, nothing was changed
+$script:ExitCode = 5
 
 function Write-Line([string]$t = '', [string]$c = 'Gray') { Write-Host $t -ForegroundColor $c }
 function Write-Rule { Write-Line ('=' * 64) 'DarkCyan' }
@@ -115,6 +117,11 @@ function Get-BatteryHealth {
     } catch { }
     return $r
 }
+# Personal settings are the ones of the person who is signed in, also when WinRTP runs with another administrator's password
+function Get-RegItemPath([string]$path) {
+    $r = Resolve-WrtpKey $path
+    return ('Registry::' + $r.Root.Name + '\' + $r.Sub)
+}
 function Get-StartupItems {
     $items = @()
     $runKeys = @(
@@ -123,28 +130,29 @@ function Get-StartupItems {
         @('HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run', 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32', 'All users (32-bit)')
     )
     foreach ($rk in $runKeys) {
-        if (-not (Test-Path $rk[0])) { continue }
-        $k = Get-Item -LiteralPath $rk[0]
+        $run = Get-RegItemPath $rk[0]
+        if (-not (Test-Path -LiteralPath $run)) { continue }
+        $k = Get-Item -LiteralPath $run
         foreach ($n in $k.GetValueNames()) {
             if (-not $n) { continue }
-            $items += [pscustomobject]@{ Name = $n; Command = [string]$k.GetValue($n); Where = $rk[2]; ApprovedKey = $rk[1]; ValueName = $n }
+            $items += [pscustomobject]@{ Name = $n; Command = [string]$k.GetValue($n); Where = $rk[2]; ApprovedKey = (Get-RegItemPath $rk[1]); ValueName = $n }
         }
     }
     $folders = @(
-        @([Environment]::GetFolderPath('Startup'), 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder', 'Startup folder (user)'),
+        @((Join-Path (Get-WrtpUserFolder) 'AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup'), 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder', 'Startup folder (user)'),
         @([Environment]::GetFolderPath('CommonStartup'), 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder', 'Startup folder (all users)')
     )
     foreach ($f in $folders) {
         if (-not $f[0] -or -not (Test-Path -LiteralPath $f[0])) { continue }
         foreach ($file in Get-ChildItem -LiteralPath $f[0] -File -ErrorAction SilentlyContinue) {
             if ($file.Name -ieq 'desktop.ini') { continue }
-            $items += [pscustomobject]@{ Name = $file.BaseName; Command = $file.FullName; Where = $f[2]; ApprovedKey = $f[1]; ValueName = $file.Name }
+            $items += [pscustomobject]@{ Name = $file.BaseName; Command = $file.FullName; Where = $f[2]; ApprovedKey = (Get-RegItemPath $f[1]); ValueName = $file.Name }
         }
     }
     foreach ($it in $items) {
         $on = $true
         try {
-            if (Test-Path $it.ApprovedKey) {
+            if (Test-Path -LiteralPath $it.ApprovedKey) {
                 $v = (Get-ItemProperty -LiteralPath $it.ApprovedKey -Name $it.ValueName -ErrorAction Stop).($it.ValueName)
                 if ($v -is [byte[]] -and $v.Length -gt 0 -and ($v[0] -band 1)) { $on = $false }
             }
@@ -341,6 +349,7 @@ function New-HealthReport {
     foreach ($x in $bad) { Write-Line ('  [X] ' + $x) 'Red' }
     foreach ($x in $warn) { Write-Line ('  [!] ' + $x) 'Yellow' }
     Write-Line ''
+    $script:ExitCode = 0
     Write-Line ('[OK] Report saved to the Desktop: ' + (Split-Path -Leaf $out)) 'Green'
     try { Start-Process $out } catch { }
 }
@@ -349,7 +358,7 @@ function New-HealthReport {
 # Startup manager (same switches as Task Manager > Startup apps)
 # ==================================================================
 function Set-StartupState($it, [bool]$enable) {
-    if (-not (Test-Path $it.ApprovedKey)) { New-Item -Path $it.ApprovedKey -Force | Out-Null }
+    if (-not (Test-Path -LiteralPath $it.ApprovedKey)) { New-Item -Path $it.ApprovedKey -Force | Out-Null }
     $bytes = New-Object byte[] 12
     if ($enable) { $bytes[0] = 2 } else {
         $bytes[0] = 3
@@ -386,6 +395,7 @@ function Show-Startup {
         $it = $items[$n - 1]
         try {
             Set-StartupState $it (-not $it.Enabled)
+            $script:ExitCode = 0
             if ($it.Enabled) { Write-Line ('[OK] ' + $it.Name + ' will not start with Windows.') 'Green' } else { Write-Line ('[OK] ' + $it.Name + ' will start with Windows.') 'Green' }
         } catch { Write-Line ('[X] ' + $_.Exception.Message) 'Red' }
         Start-Sleep -Milliseconds 900
@@ -465,7 +475,7 @@ function Show-SpeedTest {
         $sw = [Diagnostics.Stopwatch]::StartNew()
         [void][Net.Dns]::GetHostAddresses('www.microsoft.com')
         Write-Line ('DNS lookup time: ' + $sw.ElapsedMilliseconds + ' ms') 'Green'
-    } catch { Write-Line 'DNS lookup failed: websites cannot be found by name. Try Optimize Internet & DNS.' 'Red' }
+    } catch { Write-Line 'DNS lookup failed: websites cannot be found by name. Try "Fix the Internet Connection".' 'Red' }
     Write-Line ''
     Write-Line 'Download speed (about 10 seconds)...' 'White'
     $mbps = Test-Download 'https://speed.cloudflare.com/__down?bytes=200000000' 10
@@ -568,7 +578,7 @@ function Show-BigFiles {
 # ==================================================================
 function Show-PauseUpdates {
     Write-Title 'Pause Windows Update'
-    $k = 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings'
+    $k = Get-RegItemPath 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings'
     $cur = $null
     try { $cur = (Get-ItemProperty -LiteralPath $k -Name PauseUpdatesExpiryTime -ErrorAction Stop).PauseUpdatesExpiryTime } catch { }
     if ($cur) {
@@ -579,18 +589,24 @@ function Show-PauseUpdates {
     Write-Line '  [R] Resume updates now' 'White'
     Write-Line '  [0] Back' 'White'
     $a = Read-Choice 'Choice:'
+    $script:ExitCode = 2
     if ($a -match '^[1-5]$') {
         $now = (Get-Date).ToUniversalTime()
         $end = $now.AddDays(7 * [int]$a)
         $fmt = 'yyyy-MM-ddTHH:mm:ssZ'
-        if (-not (Test-Path $k)) { New-Item -Path $k -Force | Out-Null }
-        foreach ($n in 'PauseFeatureUpdatesStartTime', 'PauseQualityUpdatesStartTime', 'PauseUpdatesStartTime') { Set-ItemProperty -LiteralPath $k -Name $n -Value $now.ToString($fmt) }
-        foreach ($n in 'PauseFeatureUpdatesEndTime', 'PauseQualityUpdatesEndTime', 'PauseUpdatesExpiryTime') { Set-ItemProperty -LiteralPath $k -Name $n -Value $end.ToString($fmt) }
+        $inv = [Globalization.CultureInfo]::InvariantCulture
+        try {
+            if (-not (Test-Path -LiteralPath $k)) { New-Item -Path $k -Force -ErrorAction Stop | Out-Null }
+            foreach ($n in 'PauseFeatureUpdatesStartTime', 'PauseQualityUpdatesStartTime', 'PauseUpdatesStartTime') { Set-ItemProperty -LiteralPath $k -Name $n -Value $now.ToString($fmt, $inv) -ErrorAction Stop }
+            foreach ($n in 'PauseFeatureUpdatesEndTime', 'PauseQualityUpdatesEndTime', 'PauseUpdatesExpiryTime') { Set-ItemProperty -LiteralPath $k -Name $n -Value $end.ToString($fmt, $inv) -ErrorAction Stop }
+        } catch { $script:ExitCode = 1; Write-Line ('[X] ' + $_.Exception.Message) 'Red'; return }
+        $script:ExitCode = 0
         Write-Line ('[OK] Windows Update is paused until ' + $end.ToLocalTime().ToString('yyyy-MM-dd') + '. It resumes by itself after that.') 'Green'
     } elseif ($a -match '^[Rr]$') {
         foreach ($n in 'PauseFeatureUpdatesStartTime', 'PauseQualityUpdatesStartTime', 'PauseUpdatesStartTime', 'PauseFeatureUpdatesEndTime', 'PauseQualityUpdatesEndTime', 'PauseUpdatesExpiryTime') {
             Remove-ItemProperty -LiteralPath $k -Name $n -ErrorAction SilentlyContinue
         }
+        $script:ExitCode = 0
         Write-Line '[OK] Windows Update is running again.' 'Green'
     }
 }
@@ -599,7 +615,7 @@ function Show-PauseUpdates {
 # Browser cache
 # ==================================================================
 function Get-BrowserCacheDirs {
-    $la = $env:LOCALAPPDATA; $ra = $env:APPDATA
+    $la = Join-Path (Get-WrtpUserFolder) 'AppData\Local'; $ra = Join-Path (Get-WrtpUserFolder) 'AppData\Roaming'
     $out = @()
     $chromium = @(
         @('Google Chrome', 'chrome', (Join-Path $la 'Google\Chrome\User Data')),
@@ -613,7 +629,7 @@ function Get-BrowserCacheDirs {
         $profiles = @(Get-ChildItem -LiteralPath $b[2] -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq 'Default' -or $_.Name -like 'Profile *' } | ForEach-Object { $_.FullName })
         if ($b[0] -like 'Opera*') { $profiles = @($b[2]) }
         $dirs = @()
-        foreach ($p in $profiles) { foreach ($c in 'Cache', 'Code Cache', 'GPUCache', 'Service Worker\CacheStorage') { $x = Join-Path $p $c; if (Test-Path -LiteralPath $x) { $dirs += $x } } }
+        foreach ($p in $profiles) { foreach ($c in 'Cache', 'Code Cache', 'GPUCache') { $x = Join-Path $p $c; if (Test-Path -LiteralPath $x) { $dirs += $x } } }
         if ($b[0] -like 'Opera*') { $oc = Join-Path ($la) ('Opera Software\' + (Split-Path -Leaf $b[2]) + '\Cache'); if (Test-Path -LiteralPath $oc) { $dirs += $oc } }
         if ($dirs.Count -gt 0) { $out += [pscustomobject]@{ Name = $b[0]; Proc = $b[1]; Dirs = $dirs } }
     }
@@ -626,32 +642,43 @@ function Get-BrowserCacheDirs {
 }
 function Clear-BrowserCache {
     Write-Title 'Clear Browser Cache'
-    Write-Line 'Only cached files are removed. Passwords, history, cookies and bookmarks are kept.' 'White'
+    Write-Line 'Only copies of pages and pictures are removed. Passwords, history, cookies and bookmarks are kept.' 'White'
+    Write-Line 'Pages open a little slower the first time after this.' 'DarkGray'
     $list = @(Get-BrowserCacheDirs)
     if ($list.Count -eq 0) { Write-Line 'No supported browser was found for this user.' 'Yellow'; return }
-    $total = [long]0
+    Write-Line ''
+    foreach ($b in $list) {
+        $size = [long]0
+        foreach ($d in $b.Dirs) { $size += (Get-WrtpOldFiles $d).Bytes }
+        $b | Add-Member -NotePropertyName Size -NotePropertyValue $size -Force
+        Write-Line (('  {0,-18} {1,10}' -f $b.Name, (Format-Size $size))) 'Cyan'
+    }
+    $list = @($list | Where-Object { $_.Size -gt 0 })
+    if ($list.Count -eq 0) { Write-Line 'The cache is already empty.' 'Green'; return }
+    Write-Line ''
+    $script:ExitCode = 2
+    if ((Read-Choice 'Clear the cache of these browsers? [y/N]:') -notmatch '^(y|yes)$') { Write-Line 'Nothing was removed.' 'DarkGray'; return }
+    $total = [long]0; $left = 0; $cleared = 0
     foreach ($b in $list) {
         Write-Line ''
         if (Get-Process -Name $b.Proc -ErrorAction SilentlyContinue) {
-            $a = Read-Choice ($b.Name + ' is open. Close it now to clear its cache? [Y/N]:')
-            if ($a -notmatch '^[Yy]') { Write-Line ('  Skipped ' + $b.Name + '.') 'DarkGray'; continue }
-            Get-Process -Name $b.Proc -ErrorAction SilentlyContinue | ForEach-Object { try { $_.CloseMainWindow() | Out-Null } catch { } }
+            $a = Read-Choice ($b.Name + ' is open. Save your work in it. Close it now? [y/N]:')
+            if ($a -notmatch '^(y|yes)$') { Write-Line ('  Skipped ' + $b.Name + '.') 'DarkGray'; continue }
+            Get-Process -Name $b.Proc -ErrorAction SilentlyContinue | ForEach-Object { try { [void]$_.CloseMainWindow() } catch { Write-Line $_.Exception.Message 'DarkGray' } }
             Start-Sleep -Seconds 3
             Get-Process -Name $b.Proc -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
             Start-Sleep -Seconds 1
         }
         $freed = [long]0
-        foreach ($d in $b.Dirs) {
-            foreach ($f in Get-ChildItem -LiteralPath $d -Recurse -File -Force -ErrorAction SilentlyContinue) {
-                $len = $f.Length
-                try { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop; $freed += $len } catch { }
-            }
-        }
-        $total += $freed
+        # Links are not followed, and files in use are left alone
+        foreach ($d in $b.Dirs) { $r = Remove-WrtpOldFiles (Get-WrtpOldFiles $d); $freed += $r.Bytes; $left += $r.Skipped }
+        $total += $freed; $cleared++
         Write-Line ('  [OK] ' + $b.Name + ': ' + (Format-Size $freed) + ' freed') 'Green'
     }
     Write-Line ''
     Write-Line ('Total freed: ' + (Format-Size $total)) 'Cyan'
+    if ($left -gt 0) { Write-Line ([string]$left + ' files were in use and stay.') 'DarkGray' }
+    if ($cleared -gt 0) { $script:ExitCode = 0 }
 }
 
 # ==================================================================
@@ -697,6 +724,9 @@ function Show-NetInfo {
     } catch { Write-Line 'Public IP: no internet connection.' 'Yellow' }
 }
 
+# Loaded by the tests: nothing runs
+if ($MyInvocation.InvocationName -eq '.') { return }
+$Host.UI.RawUI.WindowTitle = 'WinRTP - Technician Tools | Created By Eng / Khaled Shahien'
 switch ($Action) {
     'health-report' { New-HealthReport }
     'startup'       { Show-Startup }
@@ -707,3 +737,4 @@ switch ($Action) {
     'browser-cache' { Clear-BrowserCache }
     'netinfo'       { Show-NetInfo }
 }
+exit $script:ExitCode

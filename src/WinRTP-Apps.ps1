@@ -16,8 +16,9 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
+# 0 done, 1 failed, 2 cancelled, 3 restart needed, 4 partly done
+$script:ExitCode = 2
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
-$Host.UI.RawUI.WindowTitle = 'WinRTP - Apps Bundle | Created By Eng / Khaled Shahien'
 
 function Write-Line([string]$t = '', [string]$c = 'Gray') { Write-Host $t -ForegroundColor $c }
 function Write-Rule { Write-Line ('=' * 60) 'DarkCyan' }
@@ -34,7 +35,6 @@ $i = 0
 foreach ($a in $Catalog) { $i++; $a | Add-Member -NotePropertyName No -NotePropertyValue $i -Force }
 
 $LogDir = Join-Path $env:ProgramData 'WinRTP\Logs'
-try { New-Item -ItemType Directory -Force -Path $LogDir | Out-Null } catch { $LogDir = $env:TEMP }
 $LogFile = Join-Path $LogDir ('apps-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
 function Write-Log([string]$t) { try { Add-Content -LiteralPath $LogFile -Value ((Get-Date -Format 'HH:mm:ss') + '  ' + $t) } catch { } }
 
@@ -57,14 +57,15 @@ function Test-Installed($app) {
 function Install-App($app) {
     $wa = @('install', '--id', $app.Id, '--exact', '--source', $app.Source, '--silent',
         '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity')
-    & winget @wa
+    # Out-Host: winget's own text must not become part of the answer of this function
+    & winget @wa | Out-Host
     return $LASTEXITCODE
 }
 
 function Install-Apps($apps) {
     $apps = @($apps)
     if ($apps.Count -eq 0) { Write-Line 'Nothing selected.' 'Yellow'; return }
-    if (-not (Test-Winget)) { return }
+    if (-not (Test-Winget)) { $script:ExitCode = 1; return }
     Write-Title ('Installing ' + $apps.Count + ' program(s)')
     Write-Line 'Every program is downloaded from its official source. Do not close this window.' 'White'
     Write-Line ('Log: ' + $LogFile) 'DarkGray'
@@ -99,6 +100,9 @@ function Install-Apps($apps) {
     }
     $ok = @($res | Where-Object { $_.State -notlike 'Failed*' }).Count
     $bad = $res.Count - $ok
+    $script:ExitCode = 0
+    if (@($res | Where-Object { $_.State -like '*restart*' }).Count -gt 0) { $script:ExitCode = 3 }
+    if ($bad -gt 0) { $script:ExitCode = 4; if ($ok -eq 0) { $script:ExitCode = 1 } }
     Write-Line ''
     Write-Line ('Done: ' + $ok + ' ready, ' + $bad + ' failed.') 'White'
     if ($bad -gt 0) { Write-Line 'For failed programs: check the internet connection and run the bundle again.' 'Yellow' }
@@ -160,6 +164,10 @@ function Show-Menu {
     return (ConvertTo-Selection $in)
 }
 
+# Loaded by the tests: nothing runs
+if ($MyInvocation.InvocationName -eq '.') { return }
+$Host.UI.RawUI.WindowTitle = 'WinRTP - Apps Bundle | Created By Eng / Khaled Shahien'
+New-Item -ItemType Directory -Force -Path $LogDir -ErrorAction SilentlyContinue | Out-Null
 switch ($Action) {
     'menu' {
         $apps = @(Show-Menu)
@@ -174,6 +182,7 @@ switch ($Action) {
     'install' {
         if (-not $ListFile -or -not (Test-Path -LiteralPath $ListFile)) {
             Write-Line '[X] The selection list was not found.' 'Red'
+            $script:ExitCode = 1
             break
         }
         $ids = @(Get-Content -LiteralPath $ListFile | ForEach-Object { $_.Trim() } | Where-Object { $_ })
@@ -181,3 +190,4 @@ switch ($Action) {
         Install-Apps $apps
     }
 }
+exit $script:ExitCode
