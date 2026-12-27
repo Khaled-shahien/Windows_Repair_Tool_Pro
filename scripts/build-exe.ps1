@@ -17,6 +17,8 @@ if (-not (Test-Path $csc)) { throw 'csc.exe (.NET Framework 4.x) was not found.'
 # resource name (as expected by Launcher.cs) -> file
 $resources = [ordered]@{
     'WinRTP-GUI.ps1'           = Join-Path $src 'WinRTP-GUI.ps1'
+    'WinRTP-Core.ps1'          = Join-Path $src 'WinRTP-Core.ps1'
+    'WinRTP-System.ps1'        = Join-Path $src 'WinRTP-System.ps1'
     'WinRTP-Drivers.ps1'       = Join-Path $src 'WinRTP-Drivers.ps1'
     'WinRTP-Apps.ps1'          = Join-Path $src 'WinRTP-Apps.ps1'
     'WinRTP-Apps.csv'          = Join-Path $src 'WinRTP-Apps.csv'
