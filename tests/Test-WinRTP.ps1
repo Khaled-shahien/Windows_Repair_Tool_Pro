@@ -24,22 +24,27 @@ $guiText  = [IO.File]::ReadAllText($gui)
 $batText  = [IO.File]::ReadAllText($bat)
 
 Write-Host 'Files and encoding'
-foreach ($f in @('WinRTP-GUI.ps1', 'WinRTP-Drivers.ps1', 'WinRTP-Apps.ps1', 'WinRTP-Apps.csv', 'WinRTP-LaptopTest.ps1', 'WinRTP-Tools.ps1', 'WinRTP-GUI.bat', 'WindowsRepairToolPro.bat', 'Version.txt', 'assets\avatar.jpg')) {
+foreach ($f in @('WinRTP-GUI.ps1', 'WinRTP-Core.ps1', 'WinRTP-System.ps1', 'WinRTP-Drivers.ps1', 'WinRTP-Apps.ps1', 'WinRTP-Apps.csv', 'WinRTP-LaptopTest.ps1', 'WinRTP-Tools.ps1', 'WinRTP-GUI.bat', 'WindowsRepairToolPro.bat', 'Version.txt', 'assets\avatar.jpg')) {
     Check "src\$f exists" (Test-Path (Join-Path $src $f))
 }
-Check 'WinRTP-GUI.ps1 is UTF-8 with BOM (needed for Arabic on PowerShell 5.1)' ($guiBytes.Length -gt 3 -and $guiBytes[0] -eq 0xEF -and $guiBytes[1] -eq 0xBB -and $guiBytes[2] -eq 0xBF)
-$ltBytes = [IO.File]::ReadAllBytes((Join-Path $src 'WinRTP-LaptopTest.ps1'))
-Check 'WinRTP-LaptopTest.ps1 is UTF-8 with BOM' ($ltBytes.Length -gt 3 -and $ltBytes[0] -eq 0xEF -and $ltBytes[1] -eq 0xBB -and $ltBytes[2] -eq 0xBF)
-foreach ($f in @($gui, $drv, $bat, (Join-Path $src 'WinRTP-GUI.bat'), (Join-Path $src 'WinRTP-Apps.ps1'), (Join-Path $src 'WinRTP-LaptopTest.ps1'), (Join-Path $src 'WinRTP-Tools.ps1'))) {
-    $t = [IO.File]::ReadAllText($f)
-    $lf = ([regex]::Matches($t, '(?<!\r)\n')).Count
-    Check "$(Split-Path -Leaf $f) uses CRLF line endings" ($lf -eq 0) "($lf bare LF)"
-}
+# Windows PowerShell 5.1 reads a file without BOM in the code page of the PC, which breaks Arabic text
+$noBom = @(foreach ($f in Get-ChildItem $src, (Join-Path $repo 'tests') -Filter *.ps1) {
+    $b = [IO.File]::ReadAllBytes($f.FullName)
+    $hasBom = ($b.Length -gt 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF)
+    if (-not $hasBom -and @($b | Where-Object { $_ -gt 127 } | Select-Object -First 1).Count -gt 0) { $f.Name }
+})
+Check 'Every PowerShell file with Arabic or other special text is UTF-8 with BOM' ($noBom.Count -eq 0) ($noBom -join ', ')
+$bareLf = @(foreach ($f in Get-ChildItem $src, (Join-Path $repo 'tests') -File | Where-Object { $_.Extension -in '.ps1', '.bat', '.csv' }) {
+    if ([regex]::IsMatch([IO.File]::ReadAllText($f.FullName), '(?<!\r)\n')) { $f.Name }
+})
+Check 'Every script uses CRLF line endings' ($bareLf.Count -eq 0) ($bareLf -join ', ')
 
 Write-Host 'PowerShell syntax'
-$tokens = $null; $errors = $null
-[void][Management.Automation.Language.Parser]::ParseInput($guiText, [ref]$tokens, [ref]$errors)
-Check 'WinRTP-GUI.ps1 parses without errors' ($errors.Count -eq 0) (($errors | Select-Object -First 3 | ForEach-Object { "$($_.Message) @line $($_.Extent.StartLineNumber)" }) -join '; ')
+foreach ($f in Get-ChildItem $src, (Join-Path $repo 'scripts') -Filter *.ps1) {
+    $errors = $null
+    [void][Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$errors)
+    Check "$($f.Name) parses without errors" ($errors.Count -eq 0) (($errors | Select-Object -First 3 | ForEach-Object { "$($_.Message) @line $($_.Extent.StartLineNumber)" }) -join '; ')
+}
 $scanStart = $guiText.IndexOf("`$SpecScriptText = @'")
 $scanEnd   = $guiText.IndexOf("`n'@", $scanStart)
 Check 'Device-specs scanner block is present' ($scanStart -ge 0 -and $scanEnd -gt $scanStart)
@@ -64,32 +69,38 @@ if ($drvScan -ge 0 -and $drvEnd -gt $drvScan) {
 
 Write-Host 'Driver engine'
 $drvText = [IO.File]::ReadAllText($drv)
-$e4 = $null
-[void][Management.Automation.Language.Parser]::ParseInput($drvText, [ref]$null, [ref]$e4)
-Check 'WinRTP-Drivers.ps1 parses without errors' ($e4.Count -eq 0) (($e4 | Select-Object -First 3 | ForEach-Object { "$($_.Message) @line $($_.Extent.StartLineNumber)" }) -join '; ')
 $actions = @()
 if ($drvText -match "ValidateSet\(([^)]*)\)") { $actions = @([regex]::Matches($Matches[1], "'([^']+)'") | ForEach-Object { $_.Groups[1].Value }) }
 $used = @([regex]::Matches($batText, '(?m)^call :run_driver_engine ([a-z\-]+)') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
 $badAct = @($used | Where-Object { $actions -notcontains $_ })
 Check 'Every batch call uses a valid driver engine action' ($used.Count -gt 0 -and $badAct.Count -eq 0) ($badAct -join ', ')
-Check 'Driver engine is embedded in the exe build' ([IO.File]::ReadAllText((Join-Path $repo 'scripts\build-exe.ps1')) -match 'WinRTP-Drivers\.ps1')
-Check 'Launcher extracts the driver engine' ([IO.File]::ReadAllText((Join-Path $repo 'launcher\Launcher.cs')) -match '"WinRTP-Drivers\.ps1"')
+
+Write-Host 'System engine'
+# Loading the file with a dot only defines functions and tables
+$sysActs = & { . (Join-Path $src 'WinRTP-System.ps1'); $WrtpActions.Keys }
+$usedSys = @([regex]::Matches($batText, '(?m)(?:call :run_system|WinRTP-System\.ps1" -Action) ([a-z0-9_]+)') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
+$badSys = @($usedSys | Where-Object { $sysActs -notcontains $_ })
+$unusedSys = @($sysActs | Where-Object { $usedSys -notcontains $_ })
+Check 'Every batch call uses a valid system action' ($usedSys.Count -gt 0 -and $badSys.Count -eq 0) ($badSys -join ', ')
+Check 'Every system action is reachable from the batch engine' ($unusedSys.Count -eq 0) ($unusedSys -join ', ')
+
+Write-Host 'Single exe and version'
+$buildText = [IO.File]::ReadAllText((Join-Path $repo 'scripts\build-exe.ps1'))
+$launchText = [IO.File]::ReadAllText((Join-Path $repo 'launcher\Launcher.cs'))
+$notIn = @(Get-ChildItem $src -Recurse -File | Where-Object { $n = [regex]::Escape($_.Name); $buildText -notmatch $n -or $launchText -notmatch ('"' + $n + '"') } | ForEach-Object { $_.Name })
+Check 'Every file in src is embedded in the exe and written by the launcher' ($notIn.Count -eq 0) ($notIn -join ', ')
+$version = [IO.File]::ReadAllText((Join-Path $src 'Version.txt')).Trim()
+$full = [regex]::Escape($version + '.0.0')
+Check 'The exe has the version of Version.txt' ($launchText -match ('AssemblyVersion\("' + $full + '"\)') -and $launchText -match ('AssemblyFileVersion\("' + $full + '"\)')) $version
+Check 'The manifest has the version of Version.txt' ([IO.File]::ReadAllText((Join-Path $repo 'launcher\app.manifest')) -match ('<assemblyIdentity version="' + $full + '"')) $version
+Check 'The launcher writes the scripts to a folder that only administrators can change' ($launchText -match 'SpecialFolder\.ProgramFiles' -and $launchText -notmatch 'LocalApplicationData|GetTempPath')
 
 Write-Host 'Apps bundle and Laptop Test'
-foreach ($f in 'WinRTP-Apps.ps1', 'WinRTP-LaptopTest.ps1', 'WinRTP-Tools.ps1') {
-    $e5 = $null
-    [void][Management.Automation.Language.Parser]::ParseInput([IO.File]::ReadAllText((Join-Path $src $f)), [ref]$null, [ref]$e5)
-    Check "$f parses without errors" ($e5.Count -eq 0) (($e5 | Select-Object -First 3 | ForEach-Object { "$($_.Message) @line $($_.Extent.StartLineNumber)" }) -join '; ')
-}
 $apps = @(Import-Csv (Join-Path $src 'WinRTP-Apps.csv'))
 $dupIds = @($apps | Group-Object Id | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name })
 $badSrc = @($apps | Where-Object { @('winget', 'msstore') -notcontains $_.Source -or -not $_.Id -or -not $_.Name -or -not $_.Group } | ForEach-Object { $_.Name })
 Check 'Apps list has programs with unique ids' ($apps.Count -gt 0 -and $dupIds.Count -eq 0) ($dupIds -join ', ')
 Check 'Every app has a name, group, id and a winget/msstore source' ($badSrc.Count -eq 0) ($badSrc -join ', ')
-$buildText = [IO.File]::ReadAllText((Join-Path $repo 'scripts\build-exe.ps1'))
-$launchText = [IO.File]::ReadAllText((Join-Path $repo 'launcher\Launcher.cs'))
-$missRes = @('WinRTP-Apps.ps1', 'WinRTP-Apps.csv', 'WinRTP-LaptopTest.ps1', 'WinRTP-Tools.ps1' | Where-Object { $buildText -notmatch [regex]::Escape($_) -or $launchText -notmatch ('"' + [regex]::Escape($_) + '"') })
-Check 'Apps engine, apps list, Laptop Test and technician tools are embedded in the exe' ($missRes.Count -eq 0) ($missRes -join ', ')
 $ltText = [IO.File]::ReadAllText((Join-Path $src 'WinRTP-LaptopTest.ps1'))
 $pageIds = @([regex]::Matches($ltText, "(?m)^function Show-Page-([a-z]+)") | ForEach-Object { $_.Groups[1].Value })
 $testIds = @([regex]::Matches($ltText, "@\{ Id = '([a-z]+)'") | ForEach-Object { $_.Groups[1].Value })
@@ -117,7 +128,7 @@ try {
     Check 'An unsigned file with a pack name is not trusted' ((Get-PackTrust $fake) -ne 'Microsoft') (Get-PackTrust $fake)
 } finally { Remove-Item -LiteralPath $fake -Force -ErrorAction SilentlyContinue }
 Check 'A missing file is not trusted' ((Get-PackTrust $fake) -eq 'Unknown')
-$installFn = $drvAst.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Install-SurfaceMsi' }, $true)
+$installFn = $drvAst.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Install-CheckedMsi' }, $true)
 $code = $installFn.Extent.Text
 Check 'The signature is checked before msiexec runs' ($code.IndexOf('Confirm-SurfaceMsi') -ge 0 -and $code.IndexOf('Confirm-SurfaceMsi') -lt $code.IndexOf('msiexec'))
 
@@ -142,6 +153,21 @@ foreach ($line in ($batText -split "`r?`n")) {
     }
 }
 Check 'Every goto and call in the batch engine has a target label' ($badJump.Count -eq 0) ($badJump -join ', ')
+
+# "set /p" keeps the earlier value when the person only presses Enter, so an old answer could start the wrong tool
+$lines = $batText -split "`r?`n"
+$kept = @(for ($i = 0; $i -lt $lines.Count; $i++) {
+    if ($lines[$i] -notmatch '(?i)^\s*set /p "?([A-Za-z0-9_]+)=') { continue }
+    $var = $Matches[1]
+    $before = @($lines[[Math]::Max(0, $i - 12)..[Math]::Max(0, $i - 1)])
+    if (-not ($before -match ('(?i)^\s*set "?' + $var + '="?\s*$'))) { "$var (line $($i + 1))" }
+})
+Check 'Every question in the batch engine forgets the earlier answer first' ($kept.Count -eq 0) ($kept -join ', ')
+$inTemp = @(foreach ($f in Get-ChildItem $src -File | Where-Object { $_.Name -in 'WindowsRepairToolPro.bat', 'WinRTP-System.ps1', 'WinRTP-Drivers.ps1', 'WinRTP-Apps.ps1', 'WinRTP-Tools.ps1' }) {
+    $n = 0
+    foreach ($line in [IO.File]::ReadAllLines($f.FullName)) { $n++; if ($line -match '(?i)%temp%\\|%tmp%\\|\$env:te?mp\b|GetTempPath') { "$($f.Name):$n" } }
+})
+Check 'No engine keeps its files in the temporary folder, where other programs can change them' ($inTemp.Count -eq 0) ($inTemp -join ', ')
 
 Write-Host 'Tool catalog'
 # Load only the data part of the GUI script (categories + Add-Tool calls); no UI is created.
@@ -168,6 +194,9 @@ $badTest = @($Tools | Where-Object { $_.Kind -eq 'test' -and $testIds -notcontai
 Check 'Every Laptop Test tool opens a real test page' ($badTest.Count -eq 0) ($badTest -join ', ')
 $noText = @($Tools | Where-Object { -not $_.En -or -not $_.Ar })
 Check 'Every tool has English and Arabic names' ($noText.Count -eq 0) (($noText | ForEach-Object { $_.Label }) -join ', ')
+
+$noNote = @($Tools | Where-Object { $_.Level -ge 1 -and -not $ToolNotes.ContainsKey($_.Label) } | ForEach-Object { $_.Label })
+Check 'Every Caution and Risky tool says what it will do before it starts' ($noNote.Count -eq 0) ($noNote -join ', ')
 
 Write-Host 'Translations'
 $strStart = $guiText.IndexOf('$Str = @{')

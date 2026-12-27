@@ -20,7 +20,7 @@ jobs:
   quality:
     name: Test and build exe
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
 
     steps:
       - name: Check out repository
@@ -30,9 +30,15 @@ jobs:
         shell: powershell
         run: $PSVersionTable.PSVersion
 
-      - name: Run static checks
+      - name: Install the test tools
         shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\Test-WinRTP.ps1
+        run: |
+          Install-Module Pester -RequiredVersion 6.3.0 -Scope CurrentUser -Force -SkipPublisherCheck
+          Install-Module PSScriptAnalyzer -RequiredVersion 1.25.0 -Scope CurrentUser -Force
+
+      - name: Run all checks and tests
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\Invoke-AllTests.ps1
 
       - name: Build WinRTP.exe
         shell: powershell
