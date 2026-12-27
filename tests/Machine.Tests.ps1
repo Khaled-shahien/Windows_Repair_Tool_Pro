@@ -25,19 +25,28 @@ BeforeAll {
         }
         return ($lines -join "`n")
     }
-    # Starts a tool the way the window does, with typed answers, and gives its exit code
+    # Starts a tool the way the window does, with typed answers, and gives the result that the window reads.
+    # The tool ends with "Press any key", and nobody is there to press one, so its console is closed then.
     function Invoke-Engine([string]$label, [string[]]$answers = @(), [switch]$Confirmed) {
-        $typed = Join-Path ([string]$TestDrive) ([guid]::NewGuid().ToString('N') + '.txt')
+        $id = [guid]::NewGuid().ToString('N')
+        $typed = Join-Path ([string]$TestDrive) ($id + '.txt')
+        $result = Join-Path (Get-WrtpFolder 'Temp') ('result_' + $id + '.txt')
         [IO.File]::WriteAllLines($typed, [string[]]($answers + @('') * 10))
         if ($Confirmed) { $env:WINRTP_CONFIRMED = '1' }
+        $env:WINRTP_RESULT = $id
         try {
-            $line = '/c ""' + (Join-Path $repo 'src\WindowsRepairToolPro.bat') + '" --run ' + $label + '"'
-            $p = Start-Process $env:ComSpec -ArgumentList $line -RedirectStandardInput $typed -RedirectStandardOutput ($typed + '.out') -NoNewWindow -PassThru
+            $line = '/d /c ""' + (Join-Path $repo 'src\WindowsRepairToolPro.bat') + '" --run ' + $label + '"'
+            $p = Start-Process ([Environment]::SystemDirectory + '\cmd.exe') -ArgumentList $line -RedirectStandardInput $typed -RedirectStandardOutput ($typed + '.out') -NoNewWindow -PassThru
             [void]$p.Handle    # without this the exit code is lost
-            if (-not $p.WaitForExit(240000)) { $p.Kill(); throw ($label + ' did not end') }
+            $end = (Get-Date).AddSeconds(150)
+            while (-not $p.HasExited -and -not ([IO.File]::Exists($result) -and (Get-Item -LiteralPath $result).Length -gt 0) -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 300 }
+            $code = $null
+            if ([IO.File]::Exists($result)) { $code = [int]([IO.File]::ReadAllText($result).Trim()) } elseif ($p.HasExited) { $code = $p.ExitCode }
+            if (-not $p.HasExited) { & taskkill.exe /PID $p.Id /T /F 2>&1 | Out-Null; [void]$p.WaitForExit(5000) }
             Write-Host ((Get-Content -LiteralPath ($typed + '.out')) -join "`n")
-            return $p.ExitCode
-        } finally { $env:WINRTP_CONFIRMED = $null }
+            if ($null -eq $code) { throw ($label + ' did not end') }
+            return $code
+        } finally { $env:WINRTP_CONFIRMED = $null; $env:WINRTP_RESULT = $null; Remove-Item -LiteralPath $result -Force -ErrorAction SilentlyContinue }
     }
     function Get-Change([string]$tool) { return (Get-WrtpChanges | Where-Object { $_.Tool -eq $tool } | Select-Object -Last 1) }
     # Who may write here, other than Windows itself and administrators
@@ -54,6 +63,12 @@ Describe 'On a real Windows' {
         if (Test-WrtpTweak $_) { Set-ItResult -Skipped -Because 'this machine has it on already'; return }
         $before = Get-TweakState $_
         $r = Set-WrtpTweak $_
+        if ($_ -eq 'tweak_hibernation' -and $r.State -eq 'failed') {
+            # Virtual machines cannot hibernate. Then nothing may be left behind.
+            Get-TweakState $_ | Should -Be $before
+            Get-Change $_ | Should -BeNullOrEmpty
+            Set-ItResult -Skipped -Because 'this machine cannot hibernate'; return
+        }
         ($r.State + ' ' + ($r.Messages -join ' ')).Trim() | Should -Be 'done'
         Test-WrtpTweak $_ | Should -BeTrue
         $r = Undo-WrtpTweak $_
@@ -146,8 +161,10 @@ Describe 'On a real Windows' {
         $end = (Get-Date).AddSeconds(90); $w = $null
         while (-not $w -and (Get-Date) -lt $end) { Start-Sleep -Seconds 1; $w = Get-Process powershell -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like '*Windows Repair Tool Pro*' } | Select-Object -First 1 }
         $w | Should -Not -BeNullOrEmpty
-        foreach ($f in Get-ChildItem (Join-Path $repo 'src') -File) { (Get-FileHash (Join-Path (Get-WrtpPath 'app') $f.Name)).Hash | Should -Be (Get-FileHash $f.FullName).Hash -Because $f.Name }
-        Get-OtherWriter (Get-WrtpPath 'app') | Should -BeNullOrEmpty
+        $app = @(Get-ChildItem -LiteralPath (Get-WrtpPath 'app') -Directory)
+        $app.Count | Should -Be 1
+        foreach ($f in Get-ChildItem (Join-Path $repo 'src') -File) { (Get-FileHash (Join-Path $app[0].FullName $f.Name)).Hash | Should -Be (Get-FileHash $f.FullName).Hash -Because $f.Name }
+        Get-OtherWriter $app[0].FullName | Should -BeNullOrEmpty
         [void]$w.CloseMainWindow()
         $w.WaitForExit(30000) | Should -BeTrue
     }

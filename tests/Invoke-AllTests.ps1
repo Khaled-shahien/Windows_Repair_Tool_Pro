@@ -15,13 +15,15 @@ $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $repo = Split-Path -Parent $here
 
-# name -> what it runs. The window tests are the slowest, so they are two groups.
+# name -> what it runs. The slowest files are split into two groups by a tag.
 $groups = [ordered]@{
     static   = { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $here 'Test-WinRTP.ps1'); $LASTEXITCODE }
     analyzer = { Invoke-Analyzer @(Get-ChildItem (Join-Path $repo 'src'), (Join-Path $repo 'scripts'), $here -Filter *.ps1 | Where-Object { $_.Name -ne 'WinRTP-System.ps1' }) }
     engine   = { Invoke-Analyzer @(Get-Item (Join-Path $repo 'src\WinRTP-System.ps1')) }    # takes as long as all the others together
     core     = { Invoke-TestFile 'Core.Tests.ps1' }
-    system   = { Invoke-TestFile 'System.Tests.ps1' }
+    batch    = { Invoke-TestFile 'Batch.Tests.ps1' }
+    asking   = { Invoke-TestFile 'System.Tests.ps1' 'Asking' '' }
+    system   = { Invoke-TestFile 'System.Tests.ps1' '' 'Asking' }
     engines  = { Invoke-TestFile 'Engines.Tests.ps1' }
     pages    = { Invoke-TestFile 'Window.Tests.ps1' 'Pages' '' }
     window   = { Invoke-TestFile 'Window.Tests.ps1' '' 'Pages' }

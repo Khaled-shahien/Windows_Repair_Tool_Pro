@@ -169,6 +169,24 @@ $inTemp = @(foreach ($f in Get-ChildItem $src -File | Where-Object { $_.Name -in
 })
 Check 'No engine keeps its files in the temporary folder, where other programs can change them' ($inTemp.Count -eq 0) ($inTemp -join ', ')
 
+$noPath = @(foreach ($f in Get-ChildItem $src -Filter 'WinRTP-*.ps1') {
+    # Before any command: PowerShell looks for the module of a command in the Documents folder first
+    $ast = [Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$null)
+    $first = $ast.EndBlock.Statements[0].Extent.Text
+    if ($first -ne '$env:PSModulePath = $PSHOME + ''\Modules''') { $f.Name }
+})
+Check 'Every script takes modules from the folder of Windows only' ($noPath.Count -eq 0) ($noPath -join ', ')
+$byName = @(foreach ($f in Get-ChildItem $src -Filter 'WinRTP-*.ps1') {
+    $ast = [Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$null)
+    foreach ($c in $ast.FindAll({ $args[0] -is [Management.Automation.Language.CommandAst] }, $true)) {
+        if ($c.GetCommandName() -in 'winget', 'winget.exe' -or ($c.GetCommandName() -eq 'Start-Process' -and $c.Extent.Text -match '(https?|ms-[a-z-]+|shell):')) { '{0}:{1}' -f $f.Name, $c.Extent.StartLineNumber }
+    }
+    foreach ($v in $ast.FindAll({ $args[0] -is [Management.Automation.Language.VariableExpressionAst] }, $true)) {
+        if ($v.VariablePath.UserPath -in 'env:ComSpec', 'env:ProgramFiles', 'env:ProgramFiles(x86)', 'env:ProgramData', 'env:windir') { '{0}:{1}' -f $f.Name, $v.Extent.StartLineNumber }
+    }
+})
+Check 'No script starts Winget by its short name, a link as administrator, or a folder that a variable names' ($byName.Count -eq 0) ($byName -join ', ')
+
 Write-Host 'Tool catalog'
 # Load only the data part of the GUI script (categories + Add-Tool calls); no UI is created.
 $catStart = $guiText.IndexOf('$Categories = @(')
