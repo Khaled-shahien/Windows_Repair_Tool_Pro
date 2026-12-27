@@ -15,6 +15,8 @@
 #>
 param([string]$Action = '')
 
+# Only modules of Windows itself, see WinRTP-Core.ps1. No command may run before this line.
+$env:PSModulePath = $PSHOME + '\Modules'
 $ErrorActionPreference = 'Stop'
 . (Join-Path (Split-Path -Parent $PSCommandPath) 'WinRTP-Core.ps1')
 
@@ -133,7 +135,7 @@ function Restart-WrtpExplorer([scriptblock]$between = { }) {
         if (Get-Process -Name explorer -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $session }) { return $true }
         Start-Sleep -Milliseconds 500
     }
-    Start-Process explorer.exe
+    Start-Process -FilePath (Join-Path ([Environment]::GetFolderPath('Windows')) 'explorer.exe')
     Start-Sleep -Seconds 2
     return [bool](Get-Process -Name explorer -ErrorAction SilentlyContinue)
 }
@@ -358,6 +360,7 @@ function Invoke-WrtpClearEvents {
 function Invoke-WrtpClearDelivery {
     Show-WrtpTitle 'Clear the Delivery Optimization cache'
     Show-WrtpInfo 'These are copies of updates that Windows keeps to share with other PCs.'
+    if (-not (Confirm-Wrtp 'Remove them?')) { return (Stop-WrtpTool) }
     try { Delete-DeliveryOptimizationCache -Force -ErrorAction Stop } catch { Show-WrtpBad ('Windows could not clear the cache: ' + $_.Exception.Message); return $WrtpFailed }
     Show-WrtpOk 'The cache was cleared.'; return $WrtpDone
 }
@@ -452,13 +455,17 @@ function Invoke-WrtpInternet {
     Write-WrtpLine
     Show-WrtpStep '[2] Deep reset, only if the internet still does not work'
     Show-WrtpInfo 'Resets Winsock and TCP/IP. Manual IP addresses are removed and a restart is needed.'
-    Show-WrtpInfo 'The current network settings are saved first, so you can put them back from "Undo & activity".'
+    Show-WrtpInfo 'Your addresses and DNS servers are saved first, so you can put them back from "Undo & activity".'
+    Show-WrtpInfo 'Winsock itself cannot be put back: a VPN or security program may have to be installed again.'
     if (-not (Confirm-Wrtp 'Do the deep reset as well?' -Always)) { if ($a -eq 0) { return $WrtpDone }; return $WrtpFailed }
     $file = Join-Path (Get-WrtpPrivateFolder 'Backups') ('network-' + (Get-WrtpStamp) + '.txt')
     $dump = Invoke-WrtpNative 'netsh.exe' @('interface', 'dump')
     if ($dump.Code -ne 0 -or -not $dump.Output) { Show-WrtpBad 'The current settings could not be saved, so nothing was reset.'; return $WrtpFailed }
     [IO.File]::WriteAllText($file, ($dump.Output -replace "`n", "`r`n"), [Console]::OutputEncoding)
-    Save-WrtpChange (New-WrtpEntry 'internet' 'Deep network reset' ([pscustomobject]@{ Type = 'network'; Backup = $file }))
+    # That text has no DNS servers. An undo goes from the last item to the first: the addresses, then the servers.
+    $dns = @()
+    try { $dns = @(Get-WrtpConnections | Where-Object { $_.Manual.Count -gt 0 } | ForEach-Object { [pscustomobject]@{ Type = 'dns'; Guid = $_.Guid; Alias = $_.Alias; Old = @($_.Manual); New = @() } }) } catch { Show-WrtpInfo 'The DNS servers could not be read.' }
+    Save-WrtpChange (New-WrtpEntry 'internet' 'Deep network reset' ($dns + [pscustomobject]@{ Type = 'network'; Backup = $file }))
     $w = (Invoke-WrtpNative 'netsh.exe' @('winsock', 'reset')).Code
     # netsh answers 1 when one of its keys is protected although the reset worked, so the code is only shown
     $i = (Invoke-WrtpNative 'netsh.exe' @('int', 'ip', 'reset')).Code
@@ -477,12 +484,7 @@ $WrtpDns = [ordered]@{
 function Get-WrtpConnections {
     return @(Get-NetIPConfiguration -ErrorAction Stop | Where-Object { $_.IPv4DefaultGateway -or $_.IPv6DefaultGateway } | ForEach-Object {
         $g = [string]$_.NetAdapter.InterfaceGuid
-        $manual = @()
-        foreach ($p in 'Tcpip', 'Tcpip6') {
-            $v = (Get-WrtpReg ('HKLM:\SYSTEM\CurrentControlSet\Services\' + $p + '\Parameters\Interfaces\' + $g) 'NameServer').Text
-            if ($v) { $manual += @($v -split '[,\s]+' | Where-Object { $_ }) }
-        }
-        [pscustomobject]@{ Index = [int]$_.InterfaceIndex; Alias = [string]$_.InterfaceAlias; Manual = $manual; HasV6 = [bool]$_.IPv6DefaultGateway }
+        [pscustomobject]@{ Index = [int]$_.InterfaceIndex; Guid = $g; Alias = [string]$_.InterfaceAlias; Manual = @(Get-WrtpManualDns $g); HasV6 = [bool]$_.IPv6DefaultGateway }
     })
 }
 function Invoke-WrtpDns {
@@ -499,19 +501,16 @@ function Invoke-WrtpDns {
     $c = Read-WrtpChoice 'Your choice' @('1', '2', '3', '4', '5')
     if (-not $c) { return (Stop-WrtpTool) }
     $name = 'Automatic'; if ($c -ne '5') { $name = $WrtpDns[$c].Name }
-    $items = @($net | ForEach-Object { [pscustomobject]@{ Type = 'dns'; Index = $_.Index; Alias = $_.Alias; Old = @($_.Manual); New = $name } })
+    $items = @(foreach ($n in $net) {
+        $list = @(); if ($c -ne '5') { $list = @($WrtpDns[$c].V4); if ($n.HasV6) { $list += $WrtpDns[$c].V6 } }
+        [pscustomobject]@{ Type = 'dns'; Guid = $n.Guid; Alias = $n.Alias; Old = @($n.Manual); New = $list }
+    })
     $entry = New-WrtpEntry 'change_dns' ('DNS: ' + $name) $items
     Save-WrtpChange $entry
     $done = @(); $bad = 0
-    foreach ($n in $net) {
-        try {
-            if ($c -eq '5') { Set-DnsClientServerAddress -InterfaceIndex $n.Index -ResetServerAddresses -ErrorAction Stop }
-            else {
-                $list = @($WrtpDns[$c].V4); if ($n.HasV6) { $list += $WrtpDns[$c].V6 }
-                Set-DnsClientServerAddress -InterfaceIndex $n.Index -ServerAddresses $list -ErrorAction Stop
-            }
-            $done += ($items | Where-Object { $_.Index -eq $n.Index }); Show-WrtpOk ($n.Alias + ': ' + $name)
-        } catch { $bad++; Show-WrtpBad ($n.Alias + ': ' + $_.Exception.Message) }
+    for ($i = 0; $i -lt $net.Count; $i++) {
+        try { Set-WrtpManualDns $net[$i].Index $items[$i].New; $done += $items[$i]; Show-WrtpOk ($net[$i].Alias + ': ' + $name) }
+        catch { $bad++; Show-WrtpBad ($net[$i].Alias + ': ' + $_.Exception.Message) }
     }
     if ($done.Count -eq 0) { Remove-WrtpChange $entry.Id; return $WrtpFailed }
     $entry.Items = $done; Save-WrtpChange $entry
@@ -604,7 +603,12 @@ function Remove-WrtpPlannedChecks([string]$text) {
     $keep = @($text -split "`n" | Where-Object { $_ -and $_ -notmatch '^autocheck\s+autochk\b' })
     return ((@('autocheck autochk *') + $keep) -join "`n")
 }
+# chkdsk asks its questions in the language of Windows. Only where the questions and their letters are known
+# (NTFS in English) are they answered here. In every other case the person answers in this console: on FAT32
+# and exFAT one of the questions is about keeping lost data, and a wrong answer would throw it away.
+function Test-WrtpEnglishWindows { return ([Globalization.CultureInfo]::InstalledUICulture.TwoLetterISOLanguageName -eq 'en' -and (Get-UICulture).TwoLetterISOLanguageName -eq 'en') }
 function Invoke-WrtpChkdskRepair([string]$volume, [string]$mode, [string[]]$answers) {
+    if (-not $answers) { return (Invoke-WrtpNative 'chkdsk.exe' @($volume, $mode) -Show).Code }
     $exe = Join-Path ([Environment]::SystemDirectory) 'chkdsk.exe'
     $answers | & $exe $volume $mode | Out-Host
     return $LASTEXITCODE
@@ -630,7 +634,14 @@ function Invoke-WrtpChkdsk {
     # off, because open files would lose data: its check is planned for the next start as well.
     $answers = @('N', 'Y'); if ($d.System) { $answers = @('Y') }
     if (-not $d.System) { Show-WrtpInfo 'Close every program and folder that uses this drive.' }
-    if (-not (Confirm-Wrtp ('Repair drive ' + $vol + '?'))) { return (Stop-WrtpTool) }
+    if ($d.FileSystem -ne 'NTFS' -or -not (Test-WrtpEnglishWindows)) {
+        $answers = @()
+        Show-WrtpInfo 'Windows may ask you something. These answers are safe:'
+        Show-WrtpInfo '  - close the drive although it is in use (dismount): no'
+        Show-WrtpInfo '  - check it at the next start of Windows: yes'
+        Show-WrtpInfo '  - turn lost pieces (chains) into files: yes, they can hold your data'
+    }
+    if (-not (Confirm-Wrtp ('Repair drive ' + $vol + '?') -Always)) { return (Stop-WrtpTool) }
     $code = Invoke-WrtpChkdskRepair $vol $mode $answers
     if ((Get-WrtpPlannedChecks (Get-WrtpReg $WrtpSessionKey 'BootExecute').Text) -contains $d.Letter) {
         Show-WrtpOk ('The check of ' + $vol + ' runs at the next start of Windows.'); return $WrtpRestart
@@ -707,7 +718,7 @@ function Invoke-WrtpUsbRescue {
     Show-WrtpTitle 'Show files that a USB virus has hidden'
     $d = Select-WrtpDrive 'Letter of the USB drive' { -not $_.System }
     if (-not $d) { return (Stop-WrtpTool) }
-    if (-not (Confirm-Wrtp ('Show all hidden files on ' + $d.Letter + ':?'))) { return (Stop-WrtpTool) }
+    if (-not (Confirm-Wrtp ('Show all hidden files on ' + $d.Letter + ':?') -Always)) { return (Stop-WrtpTool) }
     $r = Show-WrtpHiddenFiles ($d.Letter + ':\')
     if ($r.Shown -eq 0 -and $r.Skipped -gt 0) { Show-WrtpBad 'The files could not be changed. The drive may be write-protected.'; return $WrtpFailed }
     if ($r.Shown -eq 0) { Show-WrtpOk 'No hidden file was found on this drive.'; $out = $WrtpSeen } else { Show-WrtpOk ([string]$r.Shown + ' files and folders are visible again.'); $out = $WrtpDone }
@@ -731,7 +742,10 @@ function Invoke-WrtpWriteProtect {
         Set-WrtpChangeItem $i
         Show-WrtpOk 'Windows was set to protect all USB drives. That is off now.'
     }
-    if ($disk.IsReadOnly) { Set-Disk -Number $disk.Number -IsReadOnly $false -ErrorAction Stop }
+    if ($disk.IsReadOnly) {
+        Save-WrtpChange (New-WrtpEntry 'write_protect_fix' ('Write protection of ' + $disk.FriendlyName) ([pscustomobject]@{ Type = 'disk'; Disk = [string]$disk.UniqueId; Title = [string]$disk.FriendlyName }))
+        Set-Disk -Number $disk.Number -IsReadOnly $false -ErrorAction Stop
+    }
     if ((Get-Disk -Number $disk.Number).IsReadOnly) { Show-WrtpBad 'The disk is still write-protected. It is locked by its switch or it is worn out: copy your files from it.'; return $WrtpFailed }
     Show-WrtpOk 'The disk is not write-protected.'
     Show-WrtpInfo 'If Windows still refuses to write, the drive is damaged. Copy your files from it soon.'
@@ -745,7 +759,7 @@ function Invoke-WrtpBackup {
     $sys = Get-WrtpDrives | Where-Object { $_.System } | Select-Object -First 1
     $need = $sys.Size - $sys.Free
     if ($d.Free -lt $need) { Show-WrtpWarn ('Windows uses ' + (Format-WrtpSize $need) + ' but this drive has only ' + (Format-WrtpSize $d.Free) + ' free.') }
-    if (-not (Confirm-Wrtp 'Start the backup? Keep the PC on until it ends.')) { return (Stop-WrtpTool) }
+    if (-not (Confirm-Wrtp ('Start the backup to ' + $d.Letter + ':? Keep the PC on until it ends.') -Always)) { return (Stop-WrtpTool) }
     $code = (Invoke-WrtpNative 'wbadmin.exe' @('start', 'backup', ('-backupTarget:' + $d.Letter + ':'), ('-include:' + $sys.Letter + ':'), '-allCritical', '-quiet') -Show).Code
     if ($code -ne 0) { Show-WrtpBad 'The backup failed. Read the text above.'; return $WrtpFailed }
     Show-WrtpOk ('The backup is on ' + $d.Letter + ':\WindowsImageBackup')
@@ -772,9 +786,18 @@ function Invoke-WrtpShutdown {
 function Invoke-WrtpCancelShutdown {
     Show-WrtpTitle 'Cancel the planned shutdown'
     $r = Invoke-WrtpNative 'shutdown.exe' @('/a')
-    if ($r.Code -eq 0) { Show-WrtpOk 'The shutdown was cancelled.'; return $WrtpDone }
-    if ($r.Code -eq 1116) { Show-WrtpOk 'No shutdown was planned.'; return $WrtpSeen }
-    Show-WrtpBad $r.Output; return $WrtpFailed
+    if ($r.Code -notin 0, 1116) { Show-WrtpBad $r.Output; return $WrtpFailed }
+    if ($r.Code -eq 0) { Show-WrtpOk 'The shutdown was cancelled.' } else { Show-WrtpOk 'No shutdown was planned.' }
+    # It may have been the restart of "Safe Mode". Without this the next start would still go there.
+    if ((Get-WrtpReg $WrtpRunOnce '*WinRTP_NormalBoot').HasValue) {
+        if ((Invoke-WrtpNative 'bcdedit.exe' @('/deletevalue', '{current}', 'safeboot')).Code -ne 0 -and (Test-WrtpSafeBoot)) {
+            Show-WrtpBad 'The next start is still in Safe Mode. Use "Back to Normal Boot".'; return $WrtpPartly
+        }
+        Remove-WrtpReg $WrtpRunOnce '*WinRTP_NormalBoot'
+        Show-WrtpOk 'The next start is a normal one, not Safe Mode.'; return $WrtpDone
+    }
+    if ($r.Code -eq 1116) { return $WrtpSeen }
+    return $WrtpDone
 }
 function Start-WrtpRestart([string[]]$more = @()) {
     $r = Invoke-WrtpNative 'shutdown.exe' (@('/r') + $more + @('/t', '20'))
@@ -825,14 +848,20 @@ function Invoke-WrtpEnableUpdates {
     $r = Undo-WrtpTweak 'disable_updates'
     foreach ($m in $r.Messages) { Show-WrtpInfo $m }
     # Versions up to 2.2 also turned these services off
+    $still = @()
     foreach ($s in @(@('wuauserv', 'demand'), @('bits', 'demand'), @('dosvc', 'delayed-auto'), @('WaaSMedicSvc', 'demand'))) {
         if ((Get-WrtpServiceStart $s[0]) -ne 'disabled') { continue }
-        try { Set-WrtpServiceStart $s[0] $s[1]; Show-WrtpOk ($s[0] + ' is on again.') }
-        catch { Show-WrtpInfo ($s[0] + ' is protected by Windows. Windows repairs it by itself.') }
+        try { Set-WrtpServiceStart $s[0] $s[1] }
+        catch {
+            # Windows does not let the service tools change its repair service. Version 2.2 went through the registry too.
+            try { Set-WrtpReg ('HKLM:\SYSTEM\CurrentControlSet\Services\' + $s[0]) 'Start' 'DWord' '3' } catch { Show-WrtpInfo $_.Exception.Message }
+        }
+        if ((Get-WrtpServiceStart $s[0]) -eq 'disabled') { $still += $s[0]; Show-WrtpBad ('The service ' + $s[0] + ' is still off.') } else { Show-WrtpOk ($s[0] + ' is on again.') }
     }
     if ((Get-WrtpServiceStart 'wuauserv') -eq 'disabled') { Show-WrtpBad 'Windows Update is still off.'; return $WrtpFailed }
     Show-WrtpOk 'Windows Update is on.'
     Show-WrtpInfo 'To look for updates now: Settings > Windows Update > Check for updates.'
+    if ($still.Count -gt 0) { return $WrtpPartly }
     return $WrtpDone
 }
 # The way that Microsoft describes: the folders are renamed first, so a problem leaves them in place
@@ -957,7 +986,7 @@ function Invoke-WrtpCoreServices {
 function Get-WrtpDefender {
     $dir = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'Microsoft\Windows Defender\Platform'
     $new = Get-ChildItem -LiteralPath $dir -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'MpCmdRun.exe') } |
-        Sort-Object { try { [version]($_.Name -replace '-', '.') } catch { [version]'0.0' } } | Select-Object -Last 1
+        Sort-Object { try { [version]($_.Name -replace '-.*$') } catch { [version]'0.0' } }, Name | Select-Object -Last 1
     if ($new) { return (Join-Path $new.FullName 'MpCmdRun.exe') }
     return (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Windows Defender\MpCmdRun.exe')
 }
@@ -1054,12 +1083,13 @@ function Invoke-WrtpResetHosts {
     if ($there) {
         $file = Join-Path (Get-WrtpPrivateFolder 'Backups') ('hosts-' + (Get-WrtpStamp) + '.txt')
         Copy-Item -LiteralPath $hosts -Destination $file -ErrorAction Stop
-        $entry = New-WrtpEntry 'reset_hosts' 'Hosts file' ([pscustomobject]@{ Type = 'file'; Path = $hosts; Backup = $file })
+        $entry = New-WrtpEntry 'reset_hosts' 'Hosts file' ([pscustomobject]@{ Type = 'file'; Path = $hosts; Backup = $file; After = '' })
         Save-WrtpChange $entry
         if ([IO.File]::GetAttributes($hosts) -band [IO.FileAttributes]::ReadOnly) { [IO.File]::SetAttributes($hosts, 'Normal') }
     }
     try { [IO.File]::WriteAllText($hosts, $WrtpHostsText, [Text.Encoding]::ASCII) }
     catch { if ($entry) { Remove-WrtpChange $entry.Id }; Show-WrtpBad ('The file is locked, usually by an antivirus: ' + $_.Exception.Message); return $WrtpFailed }
+    if ($entry) { $entry.Items[0].After = Get-WrtpFileHash $hosts; Save-WrtpChange $entry }
     [void](Invoke-WrtpNative 'ipconfig.exe' @('/flushdns'))
     Show-WrtpOk 'The hosts file was reset.'; return $WrtpDone
 }
@@ -1090,7 +1120,7 @@ function Invoke-WrtpDebloat {
     $items = @(); $bad = 0
     foreach ($p in $pick) {
         $title = $WrtpExtraApps[[string]$p.Name]
-        try { Remove-AppxPackage -Package $p.PackageFullName -User $sid -ErrorAction Stop; $items += [pscustomobject]@{ Type = 'app'; Family = [string]$p.PackageFamilyName; Title = $title }; Show-WrtpOk ('Removed: ' + $title) }
+        try { Remove-AppxPackage -Package $p.PackageFullName -User $sid -ErrorAction Stop; $items += [pscustomobject]@{ Type = 'app'; Family = [string]$p.PackageFamilyName; Title = $title; Sid = $sid }; Show-WrtpOk ('Removed: ' + $title) }
         catch { $bad++; Show-WrtpBad ($title + ': ' + $_.Exception.Message) }
     }
     if ($items.Count -gt 0) { Save-WrtpChange (New-WrtpEntry 'debloat' 'Built-in apps' $items) }
@@ -1231,7 +1261,13 @@ function Invoke-WrtpRenameUser {
     if (-not (Test-WrtpAccountName $name)) { Show-WrtpBad $WrtpNameRule; return $WrtpCancelled }
     if (@(Get-WrtpAccounts | Where-Object { $_.Name -eq $name -and $_.Sid -ne $a.Sid }).Count -gt 0) { Show-WrtpBad 'Another account has this name already.'; return $WrtpCancelled }
     Rename-LocalUser -SID $a.Sid -NewName $name -ErrorAction Stop
-    if ($a.Hidden) { Remove-WrtpReg $WrtpHideKey $a.Name; Set-WrtpReg $WrtpHideKey $name 'DWord' '0' }
+    if ($a.Hidden) {
+        Remove-WrtpReg $WrtpHideKey $a.Name; Set-WrtpReg $WrtpHideKey $name 'DWord' '0'
+        # The undo entry has to follow the account
+        foreach ($e in @(Get-WrtpChanges | Where-Object { $_.Tool -eq 'hide_account' -and @($_.Items)[0].Name -eq $a.Name })) {
+            @($e.Items)[0].Name = $name; $e.Title = 'Hidden account: ' + $name; Save-WrtpChange $e
+        }
+    }
     Show-WrtpOk ($a.Name + ' is now ' + $name + '.'); return $WrtpDone
 }
 function Invoke-WrtpChangePassword {
@@ -1240,9 +1276,12 @@ function Invoke-WrtpChangePassword {
     if (-not $a) { return (Stop-WrtpTool) }
     if ($a.Online) { Show-WrtpBad 'This is a Microsoft account. Change its password at account.microsoft.com'; return $WrtpFailed }
     Show-WrtpWarn 'The account loses its encrypted files and the passwords saved in Windows. If you know the old password, use Ctrl+Alt+Del > Change a password.'
-    if (-not (Confirm-Wrtp ('Change the password of ' + $a.Name + '?'))) { return (Stop-WrtpTool) }
+    if (-not (Confirm-Wrtp ('Change the password of ' + $a.Name + '?') -Always)) { return (Stop-WrtpTool) }
     $pw = Read-WrtpPassword
-    if (-not $pw) { $pw = New-Object Security.SecureString }
+    if (-not $pw) {
+        if (-not (Confirm-Wrtp ('No password was typed. Remove the password of ' + $a.Name + '? Then anyone at this PC can open the account.') -Always)) { return (Stop-WrtpTool) }
+        $pw = New-Object Security.SecureString
+    }
     Set-LocalUser -SID $a.Sid -Password $pw -ErrorAction Stop
     if ($pw.Length -eq 0) { Show-WrtpOk ('The password of ' + $a.Name + ' was removed.') } else { Show-WrtpOk ('The password of ' + $a.Name + ' was changed.') }
     return $WrtpDone
@@ -1251,7 +1290,7 @@ function Invoke-WrtpGrantAdmin {
     Show-WrtpTitle 'Make an account an administrator'
     $a = Select-WrtpAccount 'Number of the account' { -not $_.Admin -and -not $_.BuiltIn }
     if (-not $a) { return (Stop-WrtpTool) }
-    if (-not (Confirm-Wrtp ($a.Name + ' will be able to change everything on this PC. Go on?'))) { return (Stop-WrtpTool) }
+    if (-not (Confirm-Wrtp ($a.Name + ' will be able to change everything on this PC. Go on?') -Always)) { return (Stop-WrtpTool) }
     Add-LocalGroupMember -SID $WrtpAdmins -Member $a.Sid -ErrorAction Stop
     Show-WrtpOk ($a.Name + ' is an administrator after the next sign-in.'); return $WrtpDone
 }
@@ -1260,7 +1299,7 @@ function Invoke-WrtpRevokeAdmin {
     $a = Select-WrtpAccount 'Number of the account' { $_.Admin -and -not $_.BuiltIn }
     if (-not $a) { return (Stop-WrtpTool) }
     if (-not (Test-WrtpOtherAdmin $a.Sid)) { Show-WrtpBad 'This is the last administrator who can sign in. Make another account an administrator first.'; return $WrtpFailed }
-    if (-not (Confirm-Wrtp ('Take the administrator rights from ' + $a.Name + '?'))) { return (Stop-WrtpTool) }
+    if (-not (Confirm-Wrtp ('Take the administrator rights from ' + $a.Name + '?') -Always)) { return (Stop-WrtpTool) }
     Remove-LocalGroupMember -SID $WrtpAdmins -Member $a.Sid -ErrorAction Stop
     Show-WrtpOk ($a.Name + ' is a standard user after the next sign-in.'); return $WrtpDone
 }
@@ -1269,7 +1308,7 @@ function Invoke-WrtpHideUser {
     $a = Select-WrtpAccount 'Number of the account' { $_.Enabled -and -not $_.Hidden -and -not $_.Me }
     if (-not $a) { return (Stop-WrtpTool) }
     Show-WrtpInfo 'A hidden account cannot sign in from the list any more. It still works for "Run as administrator".'
-    if (-not (Confirm-Wrtp ('Hide ' + $a.Name + '?'))) { return (Stop-WrtpTool) }
+    if (-not (Confirm-Wrtp ('Hide ' + $a.Name + '?') -Always)) { return (Stop-WrtpTool) }
     $i = New-WrtpChangeItem (New-WrtpWant $WrtpHideKey $a.Name 'DWord' '0' $null)
     Save-WrtpChange (New-WrtpEntry 'hide_account' ('Hidden account: ' + $a.Name) $i)
     Set-WrtpChangeItem $i
@@ -1324,9 +1363,12 @@ function Invoke-WrtpUserInfo {
 # ------------------------------------------------------------------
 # Tweaks
 # ------------------------------------------------------------------
-$WrtpAfterText = @{ explorer = 'Restarting Explorer to show it...'; signout = 'Sign out and in again to see it.'; restart = 'Restart the PC to see it.' }
+$WrtpAfterText = @{ signout = 'Sign out and in again to see it.'; restart = 'Restart the PC to see it.' }
 function Complete-WrtpTweak([string[]]$after) {
-    if ($after -contains 'explorer') { Show-WrtpStep $WrtpAfterText.explorer; [void](Restart-WrtpExplorer) }
+    if ($after -contains 'explorer') {
+        Show-WrtpInfo 'Explorer has to start again to show it. Open folders close, and files that are being copied stop.'
+        if (Confirm-Wrtp 'Restart Explorer now?' -Always) { [void](Restart-WrtpExplorer) } else { Show-WrtpInfo $WrtpAfterText.signout; return }
+    }
     if ($after -contains 'restart') { Show-WrtpInfo $WrtpAfterText.restart } elseif ($after -contains 'signout') { Show-WrtpInfo $WrtpAfterText.signout }
 }
 function Show-WrtpTweakResult([string]$title, $r, [string]$done, [string]$already) {
@@ -1377,6 +1419,11 @@ function Invoke-WrtpAllTweaks {
 function Invoke-WrtpUndoTweaks {
     Show-WrtpTitle 'Turn all tweaks off'
     $list = @($WrtpTweaks.Keys | Where-Object { $_ -like 'tweak_*' -and (Test-WrtpTweakTouched $_) })
+    # "Apply all" of versions up to 2.2 turned Memory Integrity off without saying so. Turning it on is left to the
+    # person, because Windows then checks first that no driver of this PC stands against it.
+    if ($list -notcontains 'tweak_vbs' -and (Get-WrtpReg ($WrtpDeviceGuard + '\Scenarios\HypervisorEnforcedCodeIntegrity') 'Enabled').Text -eq '0') {
+        Show-WrtpWarn 'Memory Integrity is off. To turn it on: Windows Security > Device security > Core isolation.'
+    }
     if ($list.Count -eq 0) { Show-WrtpOk 'No tweak is on.'; return $WrtpSeen }
     $list | ForEach-Object { Show-WrtpInfo ('- ' + $WrtpTweaks[$_].Title) }
     Show-WrtpInfo 'Each one gets its earlier setting back. If that is not known, it gets the setting of a new Windows.'
@@ -1420,6 +1467,7 @@ function Show-WrtpUndoResult($r) {
 function Invoke-WrtpUndoMenu {
     Show-WrtpTitle 'Undo a change'
     $all = @(Get-WrtpChanges); [array]::Reverse($all)
+    foreach ($f in Get-WrtpDamagedLists) { Show-WrtpWarn ('An earlier list could not be read and was put aside: ' + $f) }
     if ($all.Count -eq 0) { Show-WrtpInfo 'WinRTP has made no change that can be undone.'; return $WrtpSeen }
     for ($i = 0; $i -lt $all.Count; $i++) { Show-WrtpInfo ('[{0}] {1}   {2}' -f ($i + 1), ([string]$all[$i].Time).Replace('T', ' '), $all[$i].Title) }
     $c = Read-WrtpChoice 'Number of the change to undo' @(1..$all.Count | ForEach-Object { [string]$_ })
@@ -1456,7 +1504,7 @@ function Invoke-WrtpBlueScreens {
     foreach ($e in $all) {
         $c = Get-WrtpStopCode ([string]$e.Properties[0].Value)
         if (-not $c) { continue }
-        Show-WrtpWarn ($e.TimeCreated.ToString('yyyy-MM-dd HH:mm') + '   ' + $c.Code + '   ' + $c.Name)
+        Show-WrtpWarn ($e.TimeCreated.ToString('yyyy-MM-dd HH:mm', [Globalization.CultureInfo]::InvariantCulture) + '   ' + $c.Code + '   ' + $c.Name)
         if ($c.Look) { Show-WrtpInfo ('Usually caused by ' + $c.Look + '.') }
     }
     Write-WrtpLine
@@ -1470,8 +1518,7 @@ function Invoke-WrtpOemKey {
     Show-WrtpOk $key
     Show-WrtpInfo 'Keep it private: whoever has it can use it.'
     if (-not (Confirm-Wrtp 'Save it to a text file on your Desktop?' -Always)) { return $WrtpSeen }
-    $file = Join-Path (Get-WrtpUserFolder) 'Desktop\Windows_OEM_Key.txt'
-    if (-not (Test-Path -LiteralPath (Split-Path $file))) { $file = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Windows_OEM_Key.txt' }
+    $file = Join-Path (Get-WrtpDesktop) 'Windows_OEM_Key.txt'
     [IO.File]::WriteAllText($file, $key)
     Show-WrtpOk ('Saved: ' + $file); return $WrtpDone
 }
@@ -1479,7 +1526,7 @@ function Invoke-WrtpOemKey {
 # ------------------------------------------------------------------
 # Winget, which installs and updates programs
 # ------------------------------------------------------------------
-function Test-WrtpWinget { return [bool](Get-Command winget.exe -CommandType Application -ErrorAction SilentlyContinue) }
+function Test-WrtpWinget { return ((Get-WrtpWinget) -ne '') }
 function Get-WrtpDownload([string]$url, [string]$file) {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $old = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'
@@ -1547,6 +1594,8 @@ function Test-WrtpAdmin {
 function Start-WrtpTool([string]$name) {
     if (-not $WrtpActions.ContainsKey($name)) { Show-WrtpBad ('Unknown tool: ' + $name); return $WrtpFailed }
     if (-not (Test-WrtpAdmin)) { Show-WrtpBad 'This tool needs administrator rights.'; return $WrtpFailed }
+    # Asked now, because some tools close Explorer, and without it nobody can tell who is signed in
+    [void](Get-WrtpUserSid)
     try { return [int](& $WrtpActions[$name] | Select-Object -Last 1) }
     catch { Show-WrtpBad ('Stopped: ' + $_.Exception.Message); return $WrtpFailed }
 }

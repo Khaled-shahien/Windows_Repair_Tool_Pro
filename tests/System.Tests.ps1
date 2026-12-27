@@ -1,7 +1,7 @@
 ﻿BeforeDiscovery {
     . (Join-Path $PSScriptRoot 'Guard.ps1')
     # These start at once: they only look, only add something, or can be repeated without harm
-    $atOnce = 'create_restore_point', 'quick_optimize', 'dism', 'sfc', 'clean_delivery', 'internet', 'quickscan', 'fullscan', 'fix_audio', 'fix_bluetooth',
+    $atOnce = 'create_restore_point', 'quick_optimize', 'dism', 'sfc', 'internet', 'quickscan', 'fullscan', 'fix_audio', 'fix_bluetooth',
         'enable_updates', 'cancelshutdown', 'restore_balanced', 'enable_telemetry', 'own_remove', 'ultimate_perf', 'wifi_pwd', 'get_winget'
     $safe = @($WrtpTweaks.Keys | Where-Object { $WrtpTweaks[$_].Safe })
     $asking = @($WrtpActions.Keys | Where-Object { $atOnce -notcontains $_ -and $safe -notcontains $_ } | Sort-Object)
@@ -28,6 +28,7 @@ Describe 'WinRTP-System' {
         $log = $script:Real
         foreach ($c in Get-GuardedCommand) { Mock $c { [void]$log.Add($c); throw ('A test called a real command: ' + $c) }.GetNewClosure() }
         Mock Invoke-WrtpNative { [void]$script:Real.Add($file); throw ('A test started a real program: ' + $file) }
+        foreach ($c in $GuardedFileCommand) { Mock $c (Get-FileGuard $c) }
         Mock Invoke-WrtpChkdskRepair { [void]$script:Real.Add('chkdsk'); throw 'A test started chkdsk' }
         Mock Protect-WrtpFolder { }
         Mock Write-Host { $script:Said += [string]$Object }
@@ -39,7 +40,7 @@ Describe 'WinRTP-System' {
     BeforeEach { Use-Scratch; $script:Said = @(); $script:Real.Clear(); Set-Answer }
     AfterEach { Remove-Scratch }
 
-    Context 'Asking first' {
+    Context 'Asking first' -Tag 'Asking' {
         It 'takes only Y or yes as yes' {
             foreach ($a in 'y', 'Y', 'yes', 'YES') { Set-Answer $a; Confirm-Wrtp 'x' | Should -BeTrue }
             foreach ($a in '', 'n', 'yess', '1', 'ok') { Set-Answer $a; Confirm-Wrtp 'x' | Should -BeFalse }
@@ -231,26 +232,71 @@ Describe 'WinRTP-System' {
     }
 
     Context 'Network' {
-        It 'changes the DNS and can put the earlier servers back' {
-            Mock Get-WrtpConnections { @([pscustomobject]@{ Index = 3; Alias = 'Wi-Fi'; Manual = @('192.168.1.5'); HasV6 = $false }, [pscustomobject]@{ Index = 4; Alias = 'LAN'; Manual = @(); HasV6 = $true }) }
-            Mock Invoke-WrtpNative { New-Result }
-            $script:dns = @{}
-            Mock Set-DnsClientServerAddress { $v = 'auto'; if ($ServerAddresses) { $v = $ServerAddresses -join ',' }; $script:dns[[int]($InterfaceIndex | Select-Object -First 1)] = $v }
-            Mock Get-NetAdapter { [pscustomobject]@{ Name = 'x' } }
-            Set-Answer '3'
-            Invoke-WrtpDns | Should -Be 0
-            $script:dns[3] | Should -Be '9.9.9.9,149.112.112.112'
-            $script:dns[4] | Should -Match '2620:fe::fe'
-            [void](Undo-WrtpChange (Get-WrtpChanges)[0])
-            $script:dns[3] | Should -Be '192.168.1.5'
-            $script:dns[4] | Should -Be 'auto'
+        Context 'DNS' {
+            BeforeEach {
+                # Two connections. What Windows keeps in the registry is written to the scratch key.
+                function Get-DnsKey([string]$family, [string]$guid) { 'HKLM:\SYSTEM\CurrentControlSet\Services\' + $family + '\Parameters\Interfaces\' + $guid }
+                $script:adapters = @([pscustomobject]@{ ifIndex = 3; InterfaceGuid = '{A}' }, [pscustomobject]@{ ifIndex = 4; InterfaceGuid = '{B}' })
+                Mock Get-NetAdapter { $script:adapters }
+                Mock Get-WrtpConnections {
+                    @([pscustomobject]@{ Index = 3; Guid = '{A}'; Alias = 'Wi-Fi'; Manual = @(Get-WrtpManualDns '{A}'); HasV6 = $true }, [pscustomobject]@{ Index = 4; Guid = '{B}'; Alias = 'LAN'; Manual = @(Get-WrtpManualDns '{B}'); HasV6 = $false })
+                }
+                Mock Set-DnsClientServerAddress {
+                    $g = @($script:adapters | Where-Object { $_.ifIndex -eq [int]($InterfaceIndex | Select-Object -First 1) })[0].InterfaceGuid
+                    if ($ResetServerAddresses) { foreach ($p in 'Tcpip', 'Tcpip6') { Remove-WrtpReg (Get-DnsKey $p $g) 'NameServer' }; return }
+                    $v4 = @($ServerAddresses | Where-Object { $_ -notmatch ':' }); $v6 = @($ServerAddresses | Where-Object { $_ -match ':' })
+                    if ($v4.Count -gt 0) { Set-WrtpReg (Get-DnsKey 'Tcpip' $g) 'NameServer' 'String' ($v4 -join ',') }
+                    if ($v6.Count -gt 0) { Set-WrtpReg (Get-DnsKey 'Tcpip6' $g) 'NameServer' 'String' ($v6 -join ',') }
+                }
+                Mock Invoke-WrtpNative { New-Result }
+                Set-WrtpReg (Get-DnsKey 'Tcpip' '{A}') 'NameServer' 'String' '192.168.1.5'
+                Set-Answer '3'
+                $script:code = Invoke-WrtpDns
+            }
+            It 'changes the servers and can put the earlier ones back, also where only IPv4 was set by hand' {
+                $script:code | Should -Be 0
+                Get-WrtpManualDns '{A}' | Should -Be '9.9.9.9', '149.112.112.112', '2620:fe::fe', '2620:fe::9'
+                Get-WrtpManualDns '{B}' | Should -Be '9.9.9.9', '149.112.112.112'
+                (Undo-WrtpChange (Get-WrtpChanges)[0]).Restored | Should -Be 2
+                Get-WrtpManualDns '{A}' | Should -Be '192.168.1.5'
+                @(Get-WrtpManualDns '{B}').Count | Should -Be 0
+                @(Get-WrtpChanges).Count | Should -Be 0
+            }
+            It 'finds the connection again when Windows gave it another number' {
+                $script:adapters[0].ifIndex = 4; $script:adapters[1].ifIndex = 3
+                [void](Undo-WrtpChange (Get-WrtpChanges)[0])
+                Get-WrtpManualDns '{A}' | Should -Be '192.168.1.5'
+                @(Get-WrtpManualDns '{B}').Count | Should -Be 0
+            }
+            It 'does not write over servers that were typed in later' {
+                Set-WrtpReg (Get-DnsKey 'Tcpip' '{A}') 'NameServer' 'String' '10.9.9.9'
+                $r = Undo-WrtpChange (Get-WrtpChanges)[0]
+                $r.Kept | Should -Be 1
+                $r.Messages | Should -Match 'Before WinRTP it was: 192\.168\.1\.5'
+                Get-WrtpManualDns '{A}' | Should -Contain '10.9.9.9'
+            }
+            It 'keeps the earlier servers of an adapter that is unplugged' {
+                $script:adapters = @($script:adapters[1])
+                [void](Undo-WrtpChange (Get-WrtpChanges)[0])
+                @(Get-WrtpChanges).Count | Should -Be 1
+                @((Get-WrtpChanges)[0].Items)[0].Old | Should -Be '192.168.1.5'
+            }
         }
         It 'keeps no undo entry when the DNS could not be changed' {
-            Mock Get-WrtpConnections { [pscustomobject]@{ Index = 3; Alias = 'Wi-Fi'; Manual = @(); HasV6 = $false } }
+            Mock Get-WrtpConnections { [pscustomobject]@{ Index = 3; Guid = '{A}'; Alias = 'Wi-Fi'; Manual = @(); HasV6 = $false } }
             Mock Set-DnsClientServerAddress { throw 'refused' }
             Set-Answer '1'
             Invoke-WrtpDns | Should -Be 1
             @(Get-WrtpChanges).Count | Should -Be 0
+        }
+        It 'saves the DNS servers before the deep reset, because the text of netsh does not have them' {
+            Mock Get-WrtpConnections { [pscustomobject]@{ Index = 3; Guid = '{A}'; Alias = 'Wi-Fi'; Manual = @('10.0.0.1'); HasV6 = $false } }
+            Mock Invoke-WrtpNative { New-Result 0 'text' }
+            Set-Answer 'y'
+            Invoke-WrtpInternet | Should -Be 3
+            $i = @((Get-WrtpChanges)[0].Items)
+            $i[0].Old | Should -Be '10.0.0.1'
+            $i[1].Type | Should -Be 'network'
         }
         It 'does not reset the network when the settings could not be saved' {
             $script:cmd = @()
@@ -294,6 +340,21 @@ Describe 'WinRTP-System' {
     }
 
     Context 'Drives' {
+        BeforeEach { Mock Test-WrtpEnglishWindows { $true } }
+        It 'lets the person answer on FAT32, where a wrong answer throws lost data away' {
+            Mock Invoke-WrtpChkdskRepair { $script:n = @($answers).Count; 1 }
+            Set-Answer 'E' '2' 'y'
+            Invoke-WrtpChkdsk | Should -Be 0
+            $script:n | Should -Be 0
+            Get-Said | Should -Match 'they can hold your data'
+        }
+        It 'lets the person answer where Windows does not speak English' {
+            Mock Test-WrtpEnglishWindows { $false }
+            Mock Invoke-WrtpChkdskRepair { $script:n = @($answers).Count; 1 }
+            Set-Answer 'D' '2' 'y'
+            Invoke-WrtpChkdsk | Should -Be 0
+            $script:n | Should -Be 0
+        }
         It 'plans the check of the Windows drive and says that a restart is needed' {
             $script:boot = "autocheck autochk *"
             Mock Invoke-WrtpChkdskRepair { $script:said2 = ($answers -join ''); Set-WrtpReg $WrtpSessionKey 'BootExecute' 'MultiString' "autocheck autochk /r \??\C:`nautocheck autochk *"; 3 }
@@ -331,6 +392,17 @@ Describe 'WinRTP-System' {
             Set-Answer 'C' ''
             Start-WrtpToolForTest $_ | Should -Be 2
             Get-Said | Should -Match 'Type one of the letters'
+        }
+        It 'can protect a drive again that it opened for writing' {
+            $script:ro = $true
+            Mock Get-Partition { [pscustomobject]@{ DiskNumber = 2 } }
+            Mock Get-Disk { [pscustomobject]@{ Number = 2; UniqueId = 'U1'; IsSystem = $false; IsBoot = $false; FriendlyName = 'Stick'; Size = 1; IsReadOnly = $script:ro } } -RemoveParameterType Partition
+            Mock Set-Disk { $script:ro = $IsReadOnly }
+            Set-Answer 'D' 'y'
+            Invoke-WrtpWriteProtect | Should -Be 0
+            $script:ro | Should -BeFalse
+            (Undo-WrtpChange (Get-WrtpChanges)[0]).Restored | Should -Be 1
+            $script:ro | Should -BeTrue
         }
         It 'does not change the disk of Windows even when the letter belongs to another partition' {
             Mock Get-Partition { [pscustomobject]@{ DiskNumber = 0 } }
@@ -372,6 +444,23 @@ Describe 'WinRTP-System' {
             $script:way | Should -Match 'bcdedit\.exe" /deletevalue \{current\} safeboot'
             $script:cmd[-1] | Should -Match '^/r /t '
         }
+        It 'also leaves out Safe Mode when its restart is cancelled' {
+            $script:cmd = @()
+            Mock Invoke-WrtpNative { $script:cmd += ($arguments -join ' '); New-Result }
+            Set-Answer 'y'
+            [void](Invoke-WrtpSafeMode)
+            $script:cmd = @()
+            Invoke-WrtpCancelShutdown | Should -Be 0
+            $script:cmd | Should -Be '/a', '/deletevalue {current} safeboot'
+            (Get-WrtpReg $WrtpRunOnce '*WinRTP_NormalBoot').HasValue | Should -BeFalse
+            Get-Said | Should -Match 'not Safe Mode'
+        }
+        It 'does not touch the start settings when no Safe Mode was planned' {
+            $script:cmd = @()
+            Mock Invoke-WrtpNative { $script:cmd += ($arguments -join ' '); New-Result 1116 }
+            Invoke-WrtpCancelShutdown | Should -Be 5
+            $script:cmd | Should -Be '/a'
+        }
         It 'does not leave the PC in Safe Mode when the restart is refused' {
             $script:cmd = @()
             Mock Invoke-WrtpNative { $script:cmd += ($arguments -join ' '); if ($arguments[0] -eq '/r') { return (New-Result 5 'Access denied') }; New-Result }
@@ -389,6 +478,14 @@ Describe 'WinRTP-System' {
             Mock Set-WrtpServiceStart { if ($name -eq 'WaaSMedicSvc') { throw 'protected' }; $script:set += ($name + '=' + $start); Set-WrtpReg ('HKLM:\SYSTEM\CurrentControlSet\Services\' + $name) 'Start' 'DWord' '3' }
             Invoke-WrtpEnableUpdates | Should -Be 0
             $script:set | Should -Be 'wuauserv=demand', 'bits=demand'
+            Get-WrtpServiceStart 'WaaSMedicSvc' | Should -Be 'demand'
+        }
+        It 'does not say that all is well while a service is still off' {
+            Set-WrtpReg 'HKLM:\SYSTEM\CurrentControlSet\Services\WaaSMedicSvc' 'Start' 'DWord' '4'
+            Mock Set-WrtpServiceStart { throw 'protected' }
+            Mock Set-WrtpReg { throw 'no access' }
+            Invoke-WrtpEnableUpdates | Should -Be 4
+            Get-Said | Should -Match 'WaaSMedicSvc is still off'
         }
         It 'does not rename a folder while a service still runs, and starts the services again' {
             $script:started = @()
@@ -415,7 +512,7 @@ Describe 'WinRTP-System' {
         }
         It 'asks before it writes the Windows key to a file' {
             Mock Get-CimInstance { [pscustomobject]@{ OA3xOriginalProductKey = 'SAMPL-E0000' } }
-            Mock Get-WrtpUserFolder { [string]$TestDrive }
+            Mock Get-WrtpDesktop { Join-Path ([string]$TestDrive) 'Desktop' }
             [void](New-Item -ItemType Directory -Force (Join-Path ([string]$TestDrive) 'Desktop'))
             Set-Answer ''
             Invoke-WrtpOemKey | Should -Be 5
@@ -446,6 +543,26 @@ Describe 'WinRTP-System' {
             [IO.File]::ReadAllText($script:hosts) | Should -Not -Match '10\.0\.0\.5'
             [void](Undo-WrtpChange (Get-WrtpChanges)[0])
             [IO.File]::ReadAllText($script:hosts) | Should -Be "# note`r`n10.0.0.5 server`r`n"
+        }
+        It 'keeps lines that were added after the reset, when the reset is undone' {
+            [IO.File]::WriteAllText($script:hosts, "10.0.0.5 server`r`n")
+            Mock Invoke-WrtpNative { New-Result }
+            Set-Answer 'y'
+            [void](Invoke-WrtpResetHosts)
+            [IO.File]::AppendAllText($script:hosts, "10.0.0.6 newer`r`n")
+            $r = Undo-WrtpChange (Get-WrtpChanges)[0]
+            $r.Restored | Should -Be 1
+            $kept = @(Get-ChildItem (Get-WrtpPath 'Backups') -Filter '*before-undo*')
+            $kept.Count | Should -Be 1
+            [IO.File]::ReadAllText($kept[0].FullName) | Should -Match '10\.0\.0\.6 newer'
+            $r.Messages | Should -Match 'before-undo'
+        }
+        It 'does not load the saved firewall rules when the present ones cannot be saved' {
+            $b = Join-Path (Get-WrtpFolder 'Backups') 'x.wfw'; [IO.File]::WriteAllText($b, 'x')
+            $script:cmd = @()
+            Mock Invoke-WrtpNative { $script:cmd += $arguments[1]; if ($arguments[1] -eq 'export') { return (New-Result 1) }; New-Result }
+            { Undo-WrtpChangeItem ([pscustomobject]@{ Type = 'firewall'; Backup = $b }) } | Should -Throw
+            $script:cmd | Should -Not -Contain 'import'
         }
         It 'keeps no undo entry when the hosts file is locked' {
             [IO.File]::WriteAllText($script:hosts, "10.0.0.5 server")
@@ -566,6 +683,35 @@ Describe 'WinRTP-System' {
             { Invoke-WrtpChangePassword } | Should -Throw '*not the same*'
             $script:Real.Count | Should -Be 0
         }
+        It 'does not remove a password only because Enter was pressed' {
+            Mock Read-Host { New-Object Security.SecureString } -ParameterFilter { $AsSecureString }
+            $script:WrtpAsked = $true
+            Set-Answer '3' 'y' ''
+            Invoke-WrtpChangePassword | Should -Be 2
+            $script:Real.Count | Should -Be 0
+            Get-Said | Should -Match 'Cancelled'
+        }
+        It '<Tool> names the account and waits for a yes, even after the window has asked' -ForEach @(
+            @{ Tool = 'grant_admin'; Pick = '1' }, @{ Tool = 'revoke_admin'; Pick = '1' }, @{ Tool = 'hide_account'; Pick = '1' }, @{ Tool = 'change_password'; Pick = '1' }
+        ) {
+            $script:WrtpAsked = $true
+            Set-Answer $Pick ''
+            Start-WrtpToolForTest $Tool | Should -Be 2
+            $script:Real.Count | Should -Be 0
+            $script:Answers.Count | Should -Be 0
+        }
+        It 'can still undo hiding after the account got another name' {
+            $script:accounts = @((New-Account 'Me' 1001 @{ Admin = $true; Me = $true }), (New-Account 'Ali' 1003))
+            Set-Answer '1' 'y'
+            [void](Invoke-WrtpHideUser)
+            $script:accounts[1].Hidden = $true
+            Mock Rename-LocalUser { }
+            Set-Answer '2' 'Omar'
+            Invoke-WrtpRenameUser | Should -Be 0
+            (Get-WrtpReg $WrtpHideKey 'Omar').Text | Should -Be '0'
+            [void](Undo-WrtpChange (Get-WrtpChanges)[0])
+            (Get-WrtpReg $WrtpHideKey 'Omar').HasValue | Should -BeFalse
+        }
         It 'never shows a password on the screen' {
             Mock Read-Host { $s = New-Object Security.SecureString; foreach ($c in 'sample'.ToCharArray()) { $s.AppendChar($c) }; $s } -ParameterFilter { $AsSecureString }
             Mock Set-LocalUser { }
@@ -605,15 +751,29 @@ Describe 'WinRTP-System' {
         It 'applies only Safe tweaks together, and puts all of them back' {
             # A PC that does not offer the Ultimate Performance plan
             Mock Invoke-WrtpNative { New-Result 1 }
-            Set-Answer 'y'
+            Set-Answer 'y' 'y'
             Invoke-WrtpAllTweaks | Should -Be 4
             foreach ($n in 'tweak_vbs', 'tweak_hibernation', 'tweak_sysmain') { @(Get-WrtpChanges | Where-Object { $_.Tool -eq $n }).Count | Should -Be 0 }
             Test-WrtpTweak 'tweak_gamedvr' | Should -BeTrue
             Mock Invoke-WrtpNative { New-Result }
-            Set-Answer 'y'
+            Set-Answer 'y' 'y'
             Invoke-WrtpUndoTweaks | Should -Be 0
             @(Get-WrtpChanges).Count | Should -Be 0
             Test-WrtpTweak 'tweak_gamedvr' | Should -BeFalse
+        }
+        It 'does not close Explorer, and the copies that run in it, without a yes' {
+            Mock Restart-WrtpExplorer { $script:closed = $true }
+            $script:closed = $false
+            $script:WrtpAsked = $true
+            Set-Answer ''
+            Invoke-WrtpTweak 'tweak_win11_menu' | Should -Be 0
+            $script:closed | Should -BeFalse
+            Get-Said | Should -Match 'Sign out'
+        }
+        It 'says that Memory Integrity is off, also when no tweak is on' {
+            Set-WrtpReg ($WrtpDeviceGuard + '\Scenarios\HypervisorEnforcedCodeIntegrity') 'Enabled' 'DWord' '0'
+            Invoke-WrtpUndoTweaks | Should -Be 5
+            Get-Said | Should -Match 'Memory Integrity is off'
         }
         It 'undoes the change that was picked from the list' {
             [void](Set-WrtpTweak 'tweak_menu_delay'); [void](Set-WrtpTweak 'tweak_lock_screen')

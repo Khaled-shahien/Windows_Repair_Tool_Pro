@@ -12,6 +12,11 @@
     Loading this file changes nothing: it only defines functions and tables.
 #>
 
+# Only modules of Windows itself. Without this line PowerShell also looks in the Documents folder,
+# where any program could leave a module that would then run with administrator rights.
+# It has to stay the first statement: no command may run before it.
+$env:PSModulePath = $PSHOME + '\Modules'
+
 # ------------------------------------------------------------------
 # Where WinRTP keeps its files
 #   Program Files can only be written by administrators. Scripts, tools and undo
@@ -21,6 +26,7 @@
 $script:WrtpHome = ''
 $script:WrtpRegRoot = ''    # tests only: a scratch key that stands for the whole registry
 $script:WrtpUserSid = ''
+$script:WrtpWingetPath = ''
 $script:WrtpOldHome = 'C:\WinRTP'    # versions up to 2.2
 
 function Set-WrtpHome([string]$path) { $script:WrtpHome = $path }
@@ -54,6 +60,8 @@ function Protect-WrtpFolder([string]$path) {
     }
     Set-Acl -LiteralPath $path -AclObject $acl -ErrorAction Stop
 }
+# Dates for people. Arabic Windows can use the Hijri calendar, which would give files and reports the year 1448.
+function Format-WrtpDate($when, [string]$format = 'yyyy-MM-dd HH:mm') { return ([datetime]$when).ToString($format, [Globalization.CultureInfo]::InvariantCulture) }
 function Get-WrtpStamp { return (Get-Date).ToString('yyyyMMdd-HHmmss', [Globalization.CultureInfo]::InvariantCulture) }
 
 # ------------------------------------------------------------------
@@ -81,6 +89,26 @@ function Invoke-WrtpNative([string]$file, [string[]]$arguments = @(), [switch]$S
     } finally { $ErrorActionPreference = $old }
 }
 
+# Opens a page, a settings page or a report. Explorer hands it to the normal desktop, so a browser
+# does not run with administrator rights, and it is opened for the person who is signed in.
+function Open-WrtpLink([string]$what) {
+    Start-Process -FilePath (Join-Path ([Environment]::GetFolderPath('Windows')) 'explorer.exe') -ArgumentList ('"' + $what + '"')
+}
+# Winget by its full path in Program Files. The short name "winget" belongs to a folder of the person
+# that every program can write to, and WinRTP would start what is there with administrator rights.
+function Get-WrtpWinget {
+    if ($script:WrtpWingetPath -and [IO.File]::Exists($script:WrtpWingetPath)) { return $script:WrtpWingetPath }
+    $root = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'WindowsApps\'
+    $all = @(Get-AppxPackage -Name 'Microsoft.DesktopAppInstaller' -ErrorAction SilentlyContinue)
+    # An administrator who never signed in here has no copy of their own
+    if ($all.Count -eq 0) { try { $all = @(Get-AppxPackage -AllUsers -Name 'Microsoft.DesktopAppInstaller' -ErrorAction Stop) } catch { $all = @() } }
+    foreach ($p in @($all | Sort-Object { [version]$_.Version } -Descending)) {
+        $exe = Join-Path ([string]$p.InstallLocation) 'winget.exe'
+        if ($exe.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) -and [IO.File]::Exists($exe)) { $script:WrtpWingetPath = $exe; return $exe }
+    }
+    return ''
+}
+
 # ------------------------------------------------------------------
 # The person at the screen
 #   When a standard user types another administrator's password, WinRTP runs as
@@ -101,14 +129,26 @@ function Get-WrtpUserSid {
     $script:WrtpUserSid = $sid
     return $sid
 }
+# False when a standard user typed another administrator's password
+function Test-WrtpOwnSession { return ((Get-WrtpUserSid) -eq [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) }
 function Get-WrtpUserFolder {
     $sid = Get-WrtpUserSid
-    if ($sid -eq [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) { return [Environment]::GetFolderPath('UserProfile') }
+    if (Test-WrtpOwnSession) { return [Environment]::GetFolderPath('UserProfile') }
     try {
         $k = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\' + $sid)
         if ($k) { $p = [string]$k.GetValue('ProfileImagePath'); $k.Close(); if ($p) { return $p } }
     } catch { }
     return [Environment]::GetFolderPath('UserProfile')
+}
+
+# The Desktop of the person at the screen, also when it was moved to OneDrive
+function Get-WrtpDesktop {
+    if (Test-WrtpOwnSession) { return [Environment]::GetFolderPath('Desktop') }
+    $p = [string](Get-WrtpReg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders' 'Desktop').Text
+    if (-not $p) { $p = '%USERPROFILE%\Desktop' }
+    $p = [Environment]::ExpandEnvironmentVariables(($p -replace '(?i)%USERPROFILE%', (Get-WrtpUserFolder).Replace('$', '$$')))
+    if (Test-Path -LiteralPath $p) { return $p }
+    return [Environment]::GetFolderPath('Desktop')
 }
 
 # ------------------------------------------------------------------
@@ -256,18 +296,32 @@ function Use-WrtpLock([scriptblock]$action) {
         & $action
     } finally { if ($have) { $m.ReleaseMutex() }; $m.Dispose() }
 }
+# A file that another program holds for a moment is tried again. It is never taken for an empty or damaged
+# list, because the next save would then write over everything that is in it.
+function Read-WrtpText([string]$path) {
+    for ($i = 1; ; $i++) {
+        try { return [IO.File]::ReadAllText($path) }
+        catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { return '' }
+        catch {
+            if ($i -ge 20) { throw ('The list ' + (Split-Path -Leaf $path) + ' cannot be read at the moment. Close other programs and try again.') }
+            Start-Sleep -Milliseconds 100
+        }
+    }
+}
 function Read-WrtpList([string]$file) {
     $p = Join-Path (Get-WrtpPath 'Data') $file
     if (-not (Test-Path -LiteralPath $p)) { return @() }
+    $text = Read-WrtpText $p
     try {
-        $data = [IO.File]::ReadAllText($p) | ConvertFrom-Json -ErrorAction Stop
+        $data = $text | ConvertFrom-Json -ErrorAction Stop
         return @($data | ForEach-Object { $_ } | Where-Object { $_ })
     } catch {
-        # Keep a damaged file for a closer look instead of writing over it
-        try { Copy-Item -LiteralPath $p -Destination ($p + '.damaged-' + (Get-WrtpStamp)) -Force -ErrorAction Stop } catch { }
+        # A damaged list is put aside for a closer look, and a new one is started
+        Move-Item -LiteralPath $p -Destination ($p + '.damaged-' + (Get-WrtpStamp)) -Force -ErrorAction Stop
         return @()
     }
 }
+function Get-WrtpDamagedLists { return @(Get-ChildItem -LiteralPath (Get-WrtpPath 'Data') -Filter '*.damaged-*' -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }) }
 function Write-WrtpList([string]$file, $list) {
     $p = Join-Path (Get-WrtpFolder 'Data') $file
     $json = ConvertTo-Json -InputObject @($list) -Depth 6
@@ -288,14 +342,22 @@ function Remove-WrtpChange([string]$id) {
     Use-WrtpLock { Write-WrtpList 'changes.json' @(Get-WrtpChanges | Where-Object { $_.Id -ne $id }) }
 }
 
+# What a setting has to become. With ClearBit only one bit of the present number is turned off.
+function Get-WrtpWantedText($want, $now) {
+    if (-not $want.ClearBit) { return $want.Value }
+    $n = 0
+    if (-not $now.HasValue -or -not [int]::TryParse([string]$now.Text, [ref]$n)) { $n = [int]$want.Default }
+    return [string]($n -band (-bnot $want.ClearBit))
+}
 # Reads what a wanted item looks like now. Returns a change item, or $null when it is already as wanted.
 function New-WrtpChangeItem($want) {
     switch ($want.Type) {
         'reg' {
             $now = Get-WrtpReg $want.Path $want.Name
-            if ($now.HasValue -and $now.Text -eq $want.Value) { return $null }
+            $value = Get-WrtpWantedText $want $now
+            if ($now.HasValue -and $now.Text -eq $value) { return $null }
             return [pscustomobject]@{
-                Type = 'reg'; Path = $want.Path; Name = $want.Name; Kind = $want.Kind; New = $want.Value
+                Type = 'reg'; Path = $want.Path; Name = $want.Name; Kind = $want.Kind; New = $value
                 HadValue = $now.HasValue; OldKind = $now.Kind; Old = $now.Text; MadeKey = (Get-WrtpFirstMissingKey $want.Path)
             }
         }
@@ -340,7 +402,31 @@ function Set-WrtpChangeItem($item) {
     }
 }
 
-# Puts one item back. Returns restored, already (it was back before), kept (changed by someone else since) or gone.
+# Two lists of servers, whatever the way they are written
+function Test-WrtpSameServers($a, $b) {
+    $x = @(foreach ($list in $a, $b) { (@($list | Where-Object { $_ } | ForEach-Object { $ip = $null; if ([Net.IPAddress]::TryParse([string]$_, [ref]$ip)) { $ip.ToString() } else { [string]$_ } } | Sort-Object) -join ',') })
+    return ($x[0] -eq $x[1])
+}
+# The DNS servers that were typed in by hand for one connection. None = automatic
+function Get-WrtpManualDns([string]$guid) {
+    return @(foreach ($p in 'Tcpip', 'Tcpip6') {
+        $v = (Get-WrtpReg ('HKLM:\SYSTEM\CurrentControlSet\Services\' + $p + '\Parameters\Interfaces\' + $guid) 'NameServer').Text
+        if ($v) { $v -split '[,\s]+' | Where-Object { $_ } }
+    })
+}
+# Back to automatic first: a list with only IPv4 servers would leave the IPv6 servers as they are
+function Set-WrtpManualDns([int]$index, $servers) {
+    Set-DnsClientServerAddress -InterfaceIndex $index -ResetServerAddresses -ErrorAction Stop
+    if (@($servers).Count -gt 0) { Set-DnsClientServerAddress -InterfaceIndex $index -ServerAddresses @($servers) -ErrorAction Stop }
+}
+function Get-WrtpFileHash([string]$path) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return ([BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($path)))).Replace('-', '') } finally { $sha.Dispose() }
+}
+
+# Puts one item back. Returns restored, already (it was back before), kept (changed by someone else since),
+# away (that drive or adapter is not connected) or gone (there is nothing left to put back).
+$script:WrtpUndoNotes = @()
 function Undo-WrtpChangeItem($item) {
     switch ($item.Type) {
         'reg' {
@@ -385,21 +471,41 @@ function Undo-WrtpChangeItem($item) {
             return $state
         }
         'dns' {
-            $a = Get-NetAdapter -InterfaceIndex $item.Index -ErrorAction SilentlyContinue
-            if (-not $a) { return 'gone' }
-            if (@($item.Old).Count -gt 0) { Set-DnsClientServerAddress -InterfaceIndex $item.Index -ServerAddresses @($item.Old) -ErrorAction Stop }
-            else { Set-DnsClientServerAddress -InterfaceIndex $item.Index -ResetServerAddresses -ErrorAction Stop }
+            # By its GUID: the number of a connection can change, and may then belong to another one
+            $a = @(Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { [string]$_.InterfaceGuid -eq $item.Guid }) | Select-Object -First 1
+            if (-not $a) { return 'away' }
+            $now = @(Get-WrtpManualDns $item.Guid)
+            if (Test-WrtpSameServers $now $item.Old) { return 'already' }
+            if (-not (Test-WrtpSameServers $now $item.New)) { return 'kept' }
+            Set-WrtpManualDns $a.ifIndex $item.Old
             return 'restored'
         }
         'file' {
             if (-not (Test-Path -LiteralPath $item.Backup)) { return 'gone' }
+            if ((Test-Path -LiteralPath $item.Path) -and (Get-WrtpFileHash $item.Path) -ne $item.After) {
+                $keep = Join-Path (Get-WrtpPrivateFolder 'Backups') ((Split-Path -Leaf $item.Path) + '-before-undo-' + (Get-WrtpStamp) + '.txt')
+                Copy-Item -LiteralPath $item.Path -Destination $keep -ErrorAction Stop
+                $script:WrtpUndoNotes += ((Get-WrtpItemText $item) + ' was changed since then. That version is kept here: ' + $keep)
+            }
             Copy-Item -LiteralPath $item.Backup -Destination $item.Path -Force -ErrorAction Stop
             return 'restored'
         }
         'firewall' {
             if (-not (Test-Path -LiteralPath $item.Backup)) { return 'gone' }
+            # Loading the saved rules replaces all rules, also the ones that were added since
+            $keep = Join-Path (Get-WrtpPrivateFolder 'Backups') ('firewall-before-undo-' + (Get-WrtpStamp) + '.wfw')
+            $r = Invoke-WrtpNative 'netsh.exe' @('advfirewall', 'export', $keep)
+            if ($r.Code -ne 0) { throw 'The present rules could not be saved, so nothing was changed.' }
             $r = Invoke-WrtpNative 'netsh.exe' @('advfirewall', 'import', $item.Backup)
             if ($r.Code -ne 0) { throw 'The saved firewall rules could not be loaded.' }
+            $script:WrtpUndoNotes += ('The rules from before this undo are kept here: ' + $keep)
+            return 'restored'
+        }
+        'disk' {
+            $d = Get-Disk -UniqueId $item.Disk -ErrorAction SilentlyContinue
+            if (-not $d) { return 'away' }
+            if ($d.IsReadOnly) { return 'already' }
+            Set-Disk -UniqueId $item.Disk -IsReadOnly $true -ErrorAction Stop
             return 'restored'
         }
         'network' {
@@ -415,6 +521,8 @@ function Undo-WrtpChangeItem($item) {
             return 'restored'
         }
         'app' {
+            # Windows adds an app only to the account that asks for it
+            if ($item.Sid -and $item.Sid -ne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) { throw 'It belongs to another account. Sign in to that account and install the app from the Microsoft Store.' }
             try { Add-AppxPackage -RegisterByFamilyName -MainPackage $item.Family -ErrorAction Stop }
             catch { throw 'Windows kept no copy of this app. Install it again from the Microsoft Store.' }
             return 'restored'
@@ -435,7 +543,8 @@ function Get-WrtpItemKey($item) {
     switch ($item.Type) {
         'reg'     { return ('reg|' + $item.Path + '|' + $item.Name).ToLowerInvariant() }
         'service' { return ('service|' + $item.Name).ToLowerInvariant() }
-        'dns'     { return ('dns|' + $item.Index) }
+        'dns'     { return ('dns|' + $item.Guid).ToLowerInvariant() }
+        'disk'    { return ('disk|' + $item.Disk).ToLowerInvariant() }
         'file'    { return ('file|' + $item.Path).ToLowerInvariant() }
         'app'     { return ('app|' + $item.Family).ToLowerInvariant() }
         'driver'  { return ('driver|' + $item.Name).ToLowerInvariant() }
@@ -465,6 +574,7 @@ function Undo-WrtpChange($entry) {
         return $res
     }
     $left = @()
+    $script:WrtpUndoNotes = @()
     $items = @($entry.Items)
     for ($i = $items.Count - 1; $i -ge 0; $i--) {
         $it = $items[$i]
@@ -472,8 +582,9 @@ function Undo-WrtpChange($entry) {
             switch (Undo-WrtpChangeItem $it) {
                 'restored' { $res.Restored++ }
                 'already'  { $res.Restored++ }
-                'kept'     { $res.Kept++; $res.Messages += ((Get-WrtpItemText $it) + ': changed since then, left as it is.') }
-                'gone'     { $res.Kept++; $res.Messages += ((Get-WrtpItemText $it) + ': no longer on this PC.') }
+                'kept'     { $res.Kept++; $res.Messages += ((Get-WrtpItemText $it) + ': changed since then, left as it is. ' + (Get-WrtpEarlierText $it)) }
+                'away'     { $res.Kept++; $res.Messages += ((Get-WrtpItemText $it) + ': not connected at the moment. Connect it and undo again.'); $left = @($it) + $left }
+                'gone'     { $res.Kept++; $res.Messages += ((Get-WrtpItemText $it) + ': the saved copy is no longer on this PC.') }
             }
         } catch {
             $res.Failed++
@@ -483,7 +594,17 @@ function Undo-WrtpChange($entry) {
     }
     if ($left.Count -eq 0) { Remove-WrtpChange $entry.Id }
     else { $entry.Items = $left; Save-WrtpChange $entry }
+    $res.Messages += $script:WrtpUndoNotes
     return $res
+}
+# The earlier value in words. The entry leaves the list, so this is the last time that WinRTP can tell it.
+function Get-WrtpEarlierText($item) {
+    switch ($item.Type) {
+        'reg'     { if ($item.HadValue) { return ('Before WinRTP it was: ' + ($item.Old -replace "`n", ', ')) }; return 'Before WinRTP it did not exist.' }
+        'service' { return ('Before WinRTP it was: ' + $item.Old) }
+        'dns'     { if (@($item.Old).Count -gt 0) { return ('Before WinRTP it was: ' + (@($item.Old) -join ', ')) }; return 'Before WinRTP it was automatic.' }
+    }
+    return ''
 }
 function Get-WrtpItemText($item) {
     switch ($item.Type) {
@@ -492,6 +613,7 @@ function Get-WrtpItemText($item) {
         'power'     { return 'Power plan' }
         'hibernate' { return 'Hibernation' }
         'dns'       { return ('DNS of ' + $item.Alias) }
+        'disk'      { return ('Write protection of ' + $item.Title) }
         'file'      { return (Split-Path -Leaf $item.Path) }
         'firewall'  { return 'Firewall rules' }
         'network'   { return 'Network settings' }
@@ -507,11 +629,19 @@ function Get-WrtpItemText($item) {
 #   Value   = what the tweak sets
 #   Default = what a new Windows has ($null = the value does not exist). It is only
 #             used for tweaks made by versions up to 2.2, which kept no earlier value.
+#   Before  = what versions up to 2.2 wrote, where that is another value
+#   ClearBit = only this bit of the present number is turned off
 #   Safe    = part of "Apply all Safe tweaks"; these never lower protection
 #   After   = explorer | signout | restart : what is needed to see the change
 # ------------------------------------------------------------------
-function New-WrtpWant([string]$path, [string]$name, [string]$kind, [string]$value, $default) {
-    return [pscustomobject]@{ Type = 'reg'; Path = $path; Name = $name; Kind = $kind; Value = $value; Default = $default }
+function New-WrtpWant([string]$path, [string]$name, [string]$kind, [string]$value, $default, $before = $null) {
+    return [pscustomobject]@{ Type = 'reg'; Path = $path; Name = $name; Kind = $kind; Value = $value; Default = $default; Before = $before; ClearBit = 0 }
+}
+# The shortcut of an accessibility feature is bit 4 of its flags. The feature itself (bit 1) stays as it is.
+function New-WrtpHotkeyWant([string]$feature, [string]$default) {
+    $w = New-WrtpWant ('HKCU:\Control Panel\Accessibility\' + $feature) 'Flags' 'String' '' $default
+    $w.ClearBit = 4
+    return $w
 }
 function New-WrtpServiceWant([string]$name, [string]$value, [string]$default) {
     return [pscustomobject]@{ Type = 'service'; Name = $name; Value = $value; Default = $default }
@@ -538,13 +668,11 @@ $WrtpTweaks = [ordered]@{
         (New-WrtpWant ($WrtpExplorer + '\Advanced') 'ListviewShadow' 'DWord' '0' '1'),
         (New-WrtpWant 'HKCU:\Software\Microsoft\Windows\DWM' 'EnableAeroPeek' 'DWord' '0' '1')) }
     tweak_stickykeys = @{ Title = 'Disable Sticky Keys'; Safe = $true; After = 'signout'; Items = @(
-        (New-WrtpWant 'HKCU:\Control Panel\Accessibility\StickyKeys' 'Flags' 'String' '506' '510'),
-        (New-WrtpWant 'HKCU:\Control Panel\Accessibility\Keyboard Response' 'Flags' 'String' '122' '126'),
-        (New-WrtpWant 'HKCU:\Control Panel\Accessibility\ToggleKeys' 'Flags' 'String' '58' '62')) }
+        (New-WrtpHotkeyWant 'StickyKeys' '510'), (New-WrtpHotkeyWant 'Keyboard Response' '126'), (New-WrtpHotkeyWant 'ToggleKeys' '62')) }
     # Windows reads a SystemResponsiveness below 10 as 20, its default, so 10 is the lowest value that works
     tweak_network = @{ Title = 'Disable Network Throttling'; Safe = $true; After = 'restart'; Items = @(
         (New-WrtpWant $WrtpMedia 'NetworkThrottlingIndex' 'DWord' '4294967295' '10'),
-        (New-WrtpWant $WrtpMedia 'SystemResponsiveness' 'DWord' '10' '20')) }
+        (New-WrtpWant $WrtpMedia 'SystemResponsiveness' 'DWord' '10' '20' '0')) }
     tweak_bing = @{ Title = 'Disable Bing in Start'; Safe = $true; After = 'explorer'; Items = @(
         (New-WrtpWant 'HKCU:\Software\Policies\Microsoft\Windows\Explorer' 'DisableSearchBoxSuggestions' 'DWord' '1' $null),
         (New-WrtpWant 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' 'BingSearchEnabled' 'DWord' '0' $null)) }
@@ -565,8 +693,9 @@ $WrtpTweaks = [ordered]@{
         (New-WrtpServiceWant 'SysMain' 'disabled' 'auto')) }
     tweak_hibernation = @{ Title = 'Disable Hibernation'; Safe = $false; After = ''; Items = @(
         [pscustomobject]@{ Type = 'hibernate'; Value = $false; Default = $true }) }
+    # No default for Memory Integrity: it was not on everywhere, and turning it on can stop an old driver
     tweak_vbs = @{ Title = 'Disable VBS / Memory Integrity'; Safe = $false; After = 'restart'; Items = @(
-        (New-WrtpWant ($WrtpDeviceGuard + '\Scenarios\HypervisorEnforcedCodeIntegrity') 'Enabled' 'DWord' '0' '1'),
+        (New-WrtpWant ($WrtpDeviceGuard + '\Scenarios\HypervisorEnforcedCodeIntegrity') 'Enabled' 'DWord' '0' $null),
         (New-WrtpWant $WrtpDeviceGuard 'EnableVirtualizationBasedSecurity' 'DWord' '0' $null)) }
     disable_telemetry = @{ Title = 'Disable Telemetry'; Safe = $false; After = ''; Items = @(
         (New-WrtpWant 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection' 'AllowTelemetry' 'DWord' '0' $null),
@@ -575,26 +704,43 @@ $WrtpTweaks = [ordered]@{
     disable_updates = @{ Title = 'Disable Windows Update'; Safe = $false; After = ''; Items = @(
         (New-WrtpWant 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' 'NoAutoUpdate' 'DWord' '1' $null),
         (New-WrtpServiceWant 'wuauserv' 'disabled' 'demand')) }
+    # "/d y" has to be the letter of the language of Windows. Where it is another one, takeown asks by itself.
     take_ownership = @{ Title = 'Take Ownership in the right-click menu'; Safe = $false; After = ''; Items = @(
         (New-WrtpWant 'HKLM:\SOFTWARE\Classes\*\shell\runas' '' 'String' 'Take Ownership' $null),
         (New-WrtpWant 'HKLM:\SOFTWARE\Classes\*\shell\runas' 'NoWorkingDirectory' 'String' '' $null),
-        (New-WrtpWant 'HKLM:\SOFTWARE\Classes\*\shell\runas\command' '' 'String' 'cmd.exe /c takeown /f "%1" && icacls "%1" /grant *S-1-5-32-544:F /c /l & pause' $null),
+        (New-WrtpWant 'HKLM:\SOFTWARE\Classes\*\shell\runas\command' '' 'String' 'cmd.exe /c takeown /f "%1" && icacls "%1" /grant *S-1-5-32-544:F /c /l & pause' $null 'cmd.exe /c takeown /f "%1" && icacls "%1" /grant administrators:F /c /l & pause'),
         (New-WrtpWant 'HKLM:\SOFTWARE\Classes\Directory\shell\runas' '' 'String' 'Take Ownership' $null),
         (New-WrtpWant 'HKLM:\SOFTWARE\Classes\Directory\shell\runas' 'NoWorkingDirectory' 'String' '' $null),
-        (New-WrtpWant 'HKLM:\SOFTWARE\Classes\Directory\shell\runas\command' '' 'String' 'cmd.exe /c takeown /f "%1" /r /d y && icacls "%1" /grant *S-1-5-32-544:F /t /c /l /q & pause' $null)) }
+        (New-WrtpWant 'HKLM:\SOFTWARE\Classes\Directory\shell\runas\command' '' 'String' 'cmd.exe /c takeown /f "%1" /r /d y || takeown /f "%1" /r & icacls "%1" /grant *S-1-5-32-544:F /t /c /l /q & pause' $null 'cmd.exe /c takeown /f "%1" /r /d y && icacls "%1" /grant administrators:F /t /c /l /q & pause')) }
 }
 
-function Test-WrtpWant($want) {
+# $withOld: a value that a version up to 2.2 wrote counts as well
+function Test-WrtpWant($want, [switch]$withOld) {
     switch ($want.Type) {
-        'reg'       { $v = Get-WrtpReg $want.Path $want.Name; return ($v.HasValue -and $v.Text -eq $want.Value) }
+        'reg' {
+            $v = Get-WrtpReg $want.Path $want.Name
+            if (-not $v.HasValue) { return $false }
+            if ($v.Text -eq (Get-WrtpWantedText $want $v)) { return $true }
+            return ($withOld -and $null -ne $want.Before -and $v.Text -eq $want.Before)
+        }
         'service'   { return ((Get-WrtpServiceStart $want.Name) -eq $want.Value) }
         'hibernate' { return (((Get-WrtpReg 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' 'HibernateEnabled').Text -ne '0') -eq $want.Value) }
         'power'     { $p = Get-WrtpPowerPlan; return ($p -and (@(Get-WrtpOwnPlans) -contains $p)) }
     }
     return $false
 }
+# On: every setting has the value of the tweak, or the values are the ones of a version up to 2.2
+$WrtpOldItems = @{ tweak_network = @('NetworkThrottlingIndex', 'SystemResponsiveness'); tweak_gamedvr = @('GameDVR_Enabled', 'AllowGameDVR'); take_ownership = @('', 'NoWorkingDirectory') }
 function Test-WrtpTweak([string]$id) {
-    foreach ($w in $WrtpTweaks[$id].Items) { if (-not (Test-WrtpWant $w)) { return $false } }
+    $items = @($WrtpTweaks[$id].Items)
+    if (@($items | Where-Object { -not (Test-WrtpWant $_) }).Count -eq 0) { return $true }
+    if (-not $WrtpOldItems.ContainsKey($id)) { return $false }
+    foreach ($w in $items) {
+        if ($WrtpOldItems[$id] -notcontains $w.Name) { continue }
+        $old = $w.Value; if ($null -ne $w.Before) { $old = $w.Before }
+        $v = Get-WrtpReg $w.Path $w.Name
+        if (-not $v.HasValue -or $v.Text -ne $old) { return $false }
+    }
     return $true
 }
 
@@ -634,9 +780,13 @@ function Undo-WrtpTweak([string]$id) {
         if ($r.Failed -gt 0) { $failed = $true }
         $res.Messages += $r.Messages
     }
-    if ($entries.Count -eq 0) {
-        foreach ($w in $tweak.Items) {
-            if (-not (Test-WrtpWant $w)) { continue }
+    # Without an entry, or when the earlier values were the ones of a version up to 2.2, Windows gets its own settings
+    if ($entries.Count -eq 0 -or (-not $failed -and (Test-WrtpTweak $id))) {
+        # From the last one to the first, so that a key is empty when its turn comes
+        $all = @($tweak.Items)
+        for ($n = $all.Count - 1; $n -ge 0; $n--) {
+            $w = $all[$n]
+            if (-not (Test-WrtpWant $w -withOld)) { continue }
             try { Reset-WrtpWant $w; $did = $true } catch { $failed = $true; $res.Messages += $_.Exception.Message }
         }
     }
@@ -647,6 +797,7 @@ function Undo-WrtpTweak([string]$id) {
 function Reset-WrtpWant($want) {
     switch ($want.Type) {
         'reg' {
+            if ($want.ClearBit) { Set-WrtpReg $want.Path $want.Name $want.Kind ([string]([int](Get-WrtpReg $want.Path $want.Name).Text -bor $want.ClearBit)); return }
             if ($null -ne $want.Default) { Set-WrtpReg $want.Path $want.Name $want.Kind $want.Default; return }
             Remove-WrtpReg $want.Path $want.Name
             $stop = $want.Path
@@ -699,12 +850,14 @@ function Test-WrtpCleanFile([string]$path) {
 }
 # Files that are older than $minDays, and the folders they are in
 function Get-WrtpOldFiles([string]$path, [double]$minDays = 0, [string]$filter = '*') {
-    $res = [pscustomobject]@{ Files = (New-Object System.Collections.Generic.List[IO.FileInfo]); Folders = (New-Object System.Collections.Generic.List[IO.DirectoryInfo]); Bytes = [long]0 }
-    if (Test-WrtpCleanFile $path) { $f = New-Object IO.FileInfo $path; $res.Files.Add($f); $res.Bytes = $f.Length; return $res }
+    $res = [pscustomobject]@{ Root = ''; Files = (New-Object System.Collections.Generic.List[IO.FileInfo]); Folders = (New-Object System.Collections.Generic.List[IO.DirectoryInfo]); Bytes = [long]0 }
+    if (Test-WrtpCleanFile $path) { $f = New-Object IO.FileInfo $path; $res.Root = $f.FullName; $res.Files.Add($f); $res.Bytes = $f.Length; return $res }
     if (-not (Test-WrtpCleanFolder $path)) { return $res }
     $limit = (Get-Date).AddDays(-$minDays)
     $stack = New-Object System.Collections.Generic.Stack[IO.DirectoryInfo]
-    $stack.Push((New-Object IO.DirectoryInfo $path))
+    $top = New-Object IO.DirectoryInfo $path
+    $res.Root = $top.FullName
+    $stack.Push($top)
     while ($stack.Count -gt 0) {
         $dir = $stack.Pop()
         try {
@@ -722,11 +875,24 @@ function Get-WrtpOldFiles([string]$path, [double]$minDays = 0, [string]$filter =
     }
     return $res
 }
+# Is every folder from $root down to $folder still a real folder? The files were listed before the question,
+# and in the meantime a program could have put a link to another folder in its place.
+function Test-WrtpSameTree([string]$folder, [string]$root) {
+    $p = $folder.TrimEnd('\'); $stop = $root.TrimEnd('\')
+    while ($p.Length -ge $stop.Length) {
+        try { if ([IO.File]::GetAttributes($p) -band [IO.FileAttributes]::ReparsePoint) { return $false } } catch { return $false }
+        if ($p.Length -eq $stop.Length) { return ($p -eq $stop) }
+        $p = [IO.Path]::GetDirectoryName($p)
+    }
+    return $false
+}
 function Remove-WrtpOldFiles($found) {
     $res = [pscustomobject]@{ Bytes = [long]0; Files = 0; Skipped = 0 }
+    $single = ($found.Files.Count -eq 1 -and $found.Files[0].FullName -eq $found.Root)
     foreach ($f in $found.Files) {
         $len = $f.Length
         try {
+            if (-not $single -and -not (Test-WrtpSameTree $f.DirectoryName $found.Root)) { $res.Skipped++; continue }
             if ($f.Attributes -band [IO.FileAttributes]::ReadOnly) { $f.Attributes = 'Normal' }
             $f.Delete(); $res.Bytes += $len; $res.Files++
         } catch { $res.Skipped++ }
@@ -735,8 +901,7 @@ function Remove-WrtpOldFiles($found) {
     for ($i = $found.Folders.Count - 1; $i -ge 0; $i--) {
         $d = $found.Folders[$i]
         try {
-            $d.Refresh()
-            if ($d.Exists -and -not ($d.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $d.Delete($false) }
+            if (Test-WrtpSameTree $d.FullName $found.Root) { $d.Delete($false) }
         } catch { }
     }
     return $res
@@ -756,7 +921,9 @@ function Get-WrtpCleanPlaces([string]$set) {
             $list = @(
                 @('Temporary files of your account', (Join-Path $local 'Temp'), 1, '*'),
                 @('Temporary files of Windows', (Join-Path $win 'Temp'), 1, '*'),
-                @('Internet cache of Windows', (Join-Path $local 'Microsoft\Windows\INetCache'), 0, '*'),
+                # Not the whole folder: Content.Outlook next to it can hold the only copy of an attachment that was edited
+                @('Internet cache of Windows', (Join-Path $local 'Microsoft\Windows\INetCache\IE'), 0, '*'),
+                @('Internet cache of protected pages', (Join-Path $local 'Microsoft\Windows\INetCache\Low'), 0, '*'),
                 @('Error reports of your account', (Join-Path $local 'Microsoft\Windows\WER'), 0, '*'),
                 @('Error reports of Windows', (Join-Path $data 'Microsoft\Windows\WER'), 0, '*'),
                 @('Crash files of programs', (Join-Path $local 'CrashDumps'), 0, '*'),
@@ -805,7 +972,7 @@ function Add-WrtpHistory([string]$tool, [string]$titleEn, [string]$titleAr, [str
 }
 function Get-WrtpHistory { return @(Read-WrtpList 'history.json') }
 # Exit codes shared by the engines, the batch file and the window
-$WrtpResults = @{ 0 = 'done'; 1 = 'failed'; 2 = 'cancelled'; 3 = 'restart'; 4 = 'partly'; 5 = 'seen' }
+$WrtpResults = @{ 0 = 'done'; 1 = 'failed'; 2 = 'cancelled'; 3 = 'restart'; 4 = 'partly'; 5 = 'seen'; 9 = 'finished' }
 function Get-WrtpResult($code) {
     if ($null -ne $code -and $WrtpResults.ContainsKey([int]$code)) { return $WrtpResults[[int]$code] }
     return 'closed'

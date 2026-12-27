@@ -19,6 +19,17 @@ function Get-GuardedCommand {
     }
     $names | Where-Object { $_ -match '^([A-Z][a-z]+)-[A-Z]' -and $verbs -contains $Matches[1] -and $_ -notmatch '-Wrtp' -and $harmless -notcontains $_ -and $files -notcontains $_ } | Sort-Object -Unique
 }
+# Removing and moving files stays possible, but only in the folder of the test
+$GuardedFileCommand = 'Remove-Item', 'Move-Item', 'Rename-Item'
+function Assert-TestPath($paths) {
+    foreach ($p in @($paths | Where-Object { $_ })) {
+        if (-not [IO.Path]::GetFullPath([string]$p).StartsWith([string]$TestDrive, [StringComparison]::OrdinalIgnoreCase)) { throw ('A test touched a real file: ' + $p) }
+    }
+}
+# Not a closure: that could not see the function above
+function Get-FileGuard([string]$command) {
+    return [scriptblock]::Create('foreach ($n in "Path", "LiteralPath", "Destination") { Assert-TestPath $PesterBoundParameters[$n] }; Microsoft.PowerShell.Management\' + $command + ' @PesterBoundParameters')
+}
 # The registry is a scratch key, and the files are in the temporary folder of the test
 function Use-Scratch {
     $script:Scratch = 'Software\WinRTP-Tests-' + [guid]::NewGuid().ToString('N')

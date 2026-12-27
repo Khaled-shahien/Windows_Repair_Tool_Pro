@@ -4,10 +4,19 @@ Describe 'WinRTP-Core' {
     BeforeAll {
         foreach ($c in Get-GuardedCommand) { Mock $c { throw ('A test called a real command: ' + $c) }.GetNewClosure() }
         Mock Invoke-WrtpNative { throw ('A test started a real program: ' + $file) }
+        foreach ($c in $GuardedFileCommand) { Mock $c (Get-FileGuard $c) }
         Mock Protect-WrtpFolder { }
     }
     BeforeEach { Use-Scratch }
     AfterEach { Remove-Scratch }
+
+    Context 'The safety net of these tests' {
+        It 'stops a test that would remove or move a real file' {
+            $f = Join-Path ([Environment]::GetFolderPath('Windows')) 'winrtp-does-not-exist'
+            { Remove-Item -LiteralPath $f } | Should -Throw '*real file*'
+            { Move-Item -LiteralPath (Join-Path ([string]$TestDrive) 'x') -Destination $f } | Should -Throw '*real file*'
+        }
+    }
 
     Context 'Registry values' {
         It 'keeps a <Kind> value exactly as it was' -ForEach @(
@@ -85,6 +94,81 @@ Describe 'WinRTP-Core' {
             (Undo-WrtpTweak 'tweak_mouse').State | Should -Be 'done'
             (Get-WrtpReg 'HKCU:\Control Panel\Mouse' 'MouseSpeed').Text | Should -Be '1'
             (Get-WrtpReg 'HKCU:\Control Panel\Mouse' 'MouseThreshold2').Text | Should -Be '10'
+        }
+        It 'recognises <Id> of version 2.2, turns it off and leaves nothing behind' -ForEach @(
+            @{ Id = 'tweak_network'; Old = @(@('HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile', 'NetworkThrottlingIndex', 'DWord', '4294967295', '10'), @('HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile', 'SystemResponsiveness', 'DWord', '0', '20')) }
+            @{ Id = 'tweak_gamedvr'; Old = @(@('HKCU:\System\GameConfigStore', 'GameDVR_Enabled', 'DWord', '0', '1'), @('HKLM:\SOFTWARE\Policies\Microsoft\Windows\GameDVR', 'AllowGameDVR', 'DWord', '0', $null)) }
+            @{ Id = 'take_ownership'; Old = @(
+                @('HKLM:\SOFTWARE\Classes\*\shell\runas', '', 'String', 'Take Ownership', $null), @('HKLM:\SOFTWARE\Classes\*\shell\runas', 'NoWorkingDirectory', 'String', '', $null),
+                @('HKLM:\SOFTWARE\Classes\*\shell\runas\command', '', 'String', 'cmd.exe /c takeown /f "%1" && icacls "%1" /grant administrators:F /c /l & pause', $null),
+                @('HKLM:\SOFTWARE\Classes\Directory\shell\runas', '', 'String', 'Take Ownership', $null), @('HKLM:\SOFTWARE\Classes\Directory\shell\runas', 'NoWorkingDirectory', 'String', '', $null),
+                @('HKLM:\SOFTWARE\Classes\Directory\shell\runas\command', '', 'String', 'cmd.exe /c takeown /f "%1" /r /d y && icacls "%1" /grant administrators:F /t /c /l /q & pause', $null)) }
+        ) {
+            foreach ($again in $false, $true) {
+                foreach ($o in $Old) { Set-WrtpReg $o[0] $o[1] $o[2] $o[3] }
+                Test-WrtpTweak $Id | Should -BeTrue
+                # Also when the person turned it on once more with this version first
+                if ($again) { (Set-WrtpTweak $Id).State | Should -Be 'done' }
+                (Undo-WrtpTweak $Id).State | Should -Be 'done'
+                Test-WrtpTweak $Id | Should -BeFalse
+                foreach ($o in $Old) {
+                    if ($null -eq $o[4]) { (Get-WrtpReg $o[0] $o[1]).HasValue | Should -BeFalse } else { (Get-WrtpReg $o[0] $o[1]).Text | Should -Be $o[4] }
+                }
+                @(Get-WrtpChanges).Count | Should -Be 0
+            }
+            Test-WrtpKey 'HKLM:\SOFTWARE\Classes\*\shell\runas' | Should -BeFalse
+            Test-WrtpKey 'HKLM:\SOFTWARE\Classes\Directory\shell\runas' | Should -BeFalse
+        }
+        It 'turns off only the shortcut of Sticky Keys, not the feature of a person who needs it' {
+            $k = 'HKCU:\Control Panel\Accessibility\'
+            Set-WrtpReg ($k + 'StickyKeys') 'Flags' 'String' '511'
+            Set-WrtpReg ($k + 'ToggleKeys') 'Flags' 'String' '63'
+            Test-WrtpTweak 'tweak_stickykeys' | Should -BeFalse
+            (Set-WrtpTweak 'tweak_stickykeys').State | Should -Be 'done'
+            (Get-WrtpReg ($k + 'StickyKeys') 'Flags').Text | Should -Be '507'
+            (Get-WrtpReg ($k + 'ToggleKeys') 'Flags').Text | Should -Be '59'
+            (Get-WrtpReg ($k + 'Keyboard Response') 'Flags').Text | Should -Be '122'
+            Test-WrtpTweak 'tweak_stickykeys' | Should -BeTrue
+            [void](Undo-WrtpTweak 'tweak_stickykeys')
+            (Get-WrtpReg ($k + 'StickyKeys') 'Flags').Text | Should -Be '511'
+            (Get-WrtpReg ($k + 'Keyboard Response') 'Flags').HasValue | Should -BeFalse
+        }
+        It 'gives the shortcut of Sticky Keys back after version 2.2' {
+            foreach ($o in @('StickyKeys', '506', '510'), @('Keyboard Response', '122', '126'), @('ToggleKeys', '58', '62')) { Set-WrtpReg ('HKCU:\Control Panel\Accessibility\' + $o[0]) 'Flags' 'String' $o[1] }
+            Test-WrtpTweak 'tweak_stickykeys' | Should -BeTrue
+            [void](Undo-WrtpTweak 'tweak_stickykeys')
+            (Get-WrtpReg 'HKCU:\Control Panel\Accessibility\StickyKeys' 'Flags').Text | Should -Be '510'
+            (Get-WrtpReg 'HKCU:\Control Panel\Accessibility\ToggleKeys' 'Flags').Text | Should -Be '62'
+        }
+        It 'never turns Memory Integrity on by itself' {
+            $k = 'HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard'
+            Set-WrtpReg ($k + '\Scenarios\HypervisorEnforcedCodeIntegrity') 'Enabled' 'DWord' '0'
+            Set-WrtpReg $k 'EnableVirtualizationBasedSecurity' 'DWord' '0'
+            [void](Undo-WrtpTweak 'tweak_vbs')
+            (Get-WrtpReg ($k + '\Scenarios\HypervisorEnforcedCodeIntegrity') 'Enabled').HasValue | Should -BeFalse
+        }
+        It 'tells the earlier value of a setting that it leaves alone' {
+            Set-WrtpReg 'HKCU:\Control Panel\Desktop' 'MenuShowDelay' 'String' '250'
+            [void](Set-WrtpTweak 'tweak_menu_delay')
+            Set-WrtpReg 'HKCU:\Control Panel\Desktop' 'MenuShowDelay' 'String' '80'
+            (Undo-WrtpChange (Get-WrtpChanges)[0]).Messages | Should -Match 'Before WinRTP it was: 250'
+        }
+        It 'keeps the undo of a <Type> that is not connected at the moment' -ForEach @(
+            @{ Type = 'dns'; Item = @{ Type = 'dns'; Guid = '{A}'; Alias = 'USB Wi-Fi'; Old = @('10.0.0.1'); New = @('1.1.1.1') } }
+            @{ Type = 'disk'; Item = @{ Type = 'disk'; Disk = 'U1'; Title = 'Stick' } }
+        ) {
+            Mock Get-NetAdapter { }
+            Mock Get-Disk { }
+            Save-WrtpChange ([pscustomobject]@{ Id = 'a'; Tool = 't'; Title = 'x'; Time = ''; Items = @([pscustomobject]$Item) })
+            $r = Undo-WrtpChange (Get-WrtpChange 'a')
+            $r.Restored | Should -Be 0
+            $r.Messages | Should -Match 'not connected'
+            @(Get-WrtpChanges).Count | Should -Be 1
+        }
+        It 'does not give an app back to the wrong account' {
+            Mock Add-AppxPackage { }
+            { Undo-WrtpChangeItem ([pscustomobject]@{ Type = 'app'; Family = 'f'; Title = 'x'; Sid = 'S-1-5-21-9-9-9-1001' }) } | Should -Throw '*another account*'
+            Undo-WrtpChangeItem ([pscustomobject]@{ Type = 'app'; Family = 'f'; Title = 'x'; Sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value }) | Should -Be 'restored'
         }
         It 'writes the earlier value down before it changes anything' {
             Mock Set-WrtpChangeItem { $script:listed = @(Get-WrtpChanges).Count }
@@ -173,7 +257,25 @@ Describe 'WinRTP-Core' {
             $f = Join-Path (Get-WrtpFolder 'Data') 'changes.json'
             Set-Content $f '{ broken'
             @(Get-WrtpChanges).Count | Should -Be 0
-            @(Get-ChildItem (Split-Path $f) -Filter 'changes.json.damaged-*').Count | Should -Be 1
+            @(Get-WrtpDamagedLists).Count | Should -Be 1
+            @(Get-WrtpChanges).Count | Should -Be 0
+            @(Get-WrtpDamagedLists).Count | Should -Be 1
+        }
+        It 'does not take a file that another program holds for an empty list' {
+            Mock Start-Sleep { }
+            Save-WrtpChange ([pscustomobject]@{ Id = 'a'; Tool = 't'; Title = 'x'; Time = ''; Items = @() })
+            $f = Join-Path (Get-WrtpPath 'Data') 'changes.json'
+            $before = [IO.File]::ReadAllText($f)
+            $s = [IO.File]::Open($f, 'Open', 'ReadWrite', 'None')
+            try { { Save-WrtpChange ([pscustomobject]@{ Id = 'b'; Tool = 't'; Title = 'y'; Time = ''; Items = @() }) } | Should -Throw '*cannot be read*' } finally { $s.Close() }
+            [IO.File]::ReadAllText($f) | Should -Be $before
+            @(Get-WrtpDamagedLists).Count | Should -Be 0
+        }
+        It 'waits for a file that is free again a moment later' {
+            Save-WrtpChange ([pscustomobject]@{ Id = 'a'; Tool = 't'; Title = 'x'; Time = ''; Items = @() })
+            $script:s = [IO.File]::Open((Join-Path (Get-WrtpPath 'Data') 'changes.json'), 'Open', 'ReadWrite', 'None')
+            Mock Start-Sleep { $script:s.Close() }
+            @(Get-WrtpChanges).Count | Should -Be 1
         }
         It 'remembers the last 100 tools' {
             Write-WrtpList 'history.json' @(1..100 | ForEach-Object { [pscustomobject]@{ Tool = [string]$_ } })
@@ -184,7 +286,7 @@ Describe 'WinRTP-Core' {
             $h[99].Ar | Should -BeExactly 'تنظيف'
         }
         It 'keeps a list with one entry a list' {
-            Save-WrtpChange ([pscustomobject]@{ Id = 'a'; Tool = 't'; Title = 'x'; Time = ''; Items = @([pscustomobject]@{ Type = 'dns'; Index = 3; Alias = 'Wi-Fi'; Old = @('1.1.1.1') }) })
+            Save-WrtpChange ([pscustomobject]@{ Id = 'a'; Tool = 't'; Title = 'x'; Time = ''; Items = @([pscustomobject]@{ Type = 'dns'; Guid = '{A}'; Alias = 'Wi-Fi'; Old = @('1.1.1.1'); New = @() }) })
             $e = Get-WrtpChange 'a'
             @($e.Items).Count | Should -Be 1
             @(@($e.Items)[0].Old).Count | Should -Be 1
@@ -228,6 +330,20 @@ Describe 'WinRTP-Core' {
             Test-WrtpCleanFolder (Join-Path $script:dir 'link') | Should -BeFalse
             [IO.Directory]::Delete((Join-Path $script:dir 'link'))
         }
+        It 'does not delete in another folder when a link took the place of a folder after the question' {
+            $outside = Join-Path ([string]$TestDrive) ('outside-' + [guid]::NewGuid().ToString('N'))
+            [void](New-Item -ItemType Directory $outside)
+            [IO.File]::WriteAllText((Join-Path $outside 'a.tmp'), 'mine')
+            $p = New-OldFile 'sub\a.tmp'
+            $found = Get-WrtpOldFiles $script:dir
+            [IO.Directory]::Delete((Split-Path $p), $true)
+            [void](New-Item -ItemType Junction -Path (Split-Path $p) -Target $outside)
+            $r = Remove-WrtpOldFiles $found
+            $r.Files | Should -Be 0
+            $r.Skipped | Should -Be 1
+            Test-Path (Join-Path $outside 'a.tmp') | Should -BeTrue
+            [IO.Directory]::Delete((Split-Path $p))
+        }
         It 'leaves files that are newer than the limit, and the folders they are in' {
             $old = New-OldFile 'a\old.tmp' 5
             $new = New-OldFile 'a\new.tmp' 0
@@ -267,6 +383,9 @@ Describe 'WinRTP-Core' {
                 (($p | ForEach-Object { $_.Path }) -match 'Windows\.old|Prefetch|RECYCLE|Logs\\CBS|Downloads|Documents').Count | Should -Be 0
             }
         }
+        It 'does not touch attachments that were opened in Outlook' {
+            (@(Get-WrtpCleanPlaces 'junk' | ForEach-Object { $_.Path }) -match 'INetCache$|Content\.').Count | Should -Be 0
+        }
         It 'keeps temporary files of the last day' {
             @(Get-WrtpCleanPlaces 'junk' | Where-Object { $_.Path -like '*\Temp' -and $_.MinDays -lt 1 }).Count | Should -Be 0
         }
@@ -281,4 +400,42 @@ Describe 'Starting Windows programs' {
     }
     It 'reads the exit code when the program writes to the console itself' { (Invoke-WrtpNative 'cmd.exe' @('/c', 'exit 5') -Show).Code | Should -Be 5 }
     It 'does not search for a program in other folders' { (Invoke-WrtpNative 'git.exe').Code | Should -Be -1 }
+}
+
+Describe 'What runs with administrator rights' {
+    BeforeEach { $script:WrtpWingetPath = '' }
+    AfterAll { $script:WrtpWingetPath = '' }
+    It 'loads only modules that belong to Windows' { $env:PSModulePath | Should -Be ($PSHOME + '\Modules') }
+    It 'does not start a winget from a folder of the person' {
+        Mock Get-AppxPackage { [pscustomobject]@{ Version = '1.0.0.0'; InstallLocation = [string]$TestDrive } }
+        [IO.File]::WriteAllText((Join-Path ([string]$TestDrive) 'winget.exe'), 'x')
+        Get-WrtpWinget | Should -Be ''
+    }
+    It 'takes the winget of the newest App Installer in Program Files' {
+        $real = @(Get-AppxPackage -Name 'Microsoft.DesktopAppInstaller' | Sort-Object { [version]$_.Version } -Descending)
+        if ($real.Count -eq 0) { Set-ItResult -Skipped -Because 'App Installer is not on this PC'; return }
+        Get-WrtpWinget | Should -Be (Join-Path $real[0].InstallLocation 'winget.exe')
+    }
+    It 'opens a page through Explorer' {
+        Mock Start-Process { $script:opened = @($FilePath, [string]$ArgumentList) }
+        Open-WrtpLink 'ms-settings:windowsupdate'
+        $script:opened[0] | Should -Be (Join-Path ([Environment]::GetFolderPath('Windows')) 'explorer.exe')
+        $script:opened[1] | Should -Be '"ms-settings:windowsupdate"'
+    }
+}
+
+Describe 'The Desktop of the person at the screen' {
+    BeforeEach { Use-Scratch; Mock Test-WrtpOwnSession { $false }; Mock Get-WrtpUserFolder { [string]$TestDrive } }
+    AfterEach { Remove-Scratch }
+    It 'finds a Desktop that was moved to OneDrive' {
+        $d = Join-Path ([string]$TestDrive) 'OneDrive\Desktop'
+        [void](New-Item -ItemType Directory -Force $d)
+        Set-WrtpReg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders' 'Desktop' 'ExpandString' '%USERPROFILE%\OneDrive\Desktop'
+        Get-WrtpDesktop | Should -Be $d
+    }
+    It 'uses the normal place when nothing is set' {
+        $d = Join-Path ([string]$TestDrive) 'Desktop'
+        [void](New-Item -ItemType Directory -Force $d)
+        Get-WrtpDesktop | Should -Be $d
+    }
 }
