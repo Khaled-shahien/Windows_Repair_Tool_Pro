@@ -364,7 +364,7 @@ $Str = @{
         DrvSmart      = 'التثبيت الذكي'
         DrvMaker      = 'أدوات {0}'
         DrvMakerAny   = 'أدوات الشركة المصنعة'
-        DrvFolder     = 'من فولدر الفلاشة'
+        DrvFolder     = 'من مجلد الفلاشة'
         DrvWU         = 'Windows Update'
         DrvSurface    = 'حزمة تعريفات Surface'
         DrvOfficial   = 'تعريفات {0} الرسمية'
@@ -380,9 +380,9 @@ $Str = @{
         AppsTrial     = 'تجريبي'
         AppsMissing   = 'لم يتم العثور على قائمة البرامج (WinRTP-Apps.csv) بجوار البرنامج.'
         DrvCode       = 'كود المشكلة {0}'
-        DrvSources    = 'مصادر التعريفات بالترتيب: التعريفات الموجودة على الجهاز، ثم فولدر Drivers على الفلاشة، ثم الأداة الرسمية للشركة المصنعة (Dell Command Update و HP Image Assistant و Lenovo System Update وحزم Surface)، ثم Windows Update من مايكروسوفت.'
-        DrvFolderFound= 'تم العثور على فولدر تعريفات: {0}'
-        DrvFolderTip  = 'نصيحة: ضع فولدر اسمه Drivers بجوار WinRTP.exe على الفلاشة لتثبيت التعريفات بدون إنترنت.'
+        DrvSources    = 'مصادر التعريفات بالترتيب: التعريفات الموجودة على الجهاز، ثم مجلد Drivers على الفلاشة، ثم الأداة الرسمية للشركة المصنعة (Dell Command Update و HP Image Assistant و Lenovo System Update وحزم Surface)، ثم Windows Update من مايكروسوفت.'
+        DrvFolderFound= 'تم العثور على مجلد تعريفات: {0}'
+        DrvFolderTip  = 'نصيحة: ضع مجلدًا اسمه Drivers بجوار WinRTP.exe على الفلاشة لتثبيت التعريفات بدون إنترنت.'
         CreatedName   = 'Eng / Khaled Shahien'
     }
 }

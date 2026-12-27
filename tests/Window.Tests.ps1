@@ -498,10 +498,12 @@ Describe 'Window' {
         }
         It 'does not show an older reading after a newer change' {
             Update-TweakState
+            $older = $script:Jobs[0]
             Set-WrtpReg 'HKCU:\Control Panel\Desktop' 'MenuShowDelay' 'String' '10'
             Update-TweakState
-            $script:Jobs.Reverse()    # the newer answer comes first
             Wait-Window 20000 { $script:Jobs.Count -eq 0 }
+            # The older one read the setting just before the change, and answers last
+            & $older.Then @(@{ tweak_menu_delay = $false }) $older.State ''
             $script:TweakOn['tweak_menu_delay'] | Should -BeTrue
         }
         It 'gives the reason when the work in the background fails, and goes on' {
