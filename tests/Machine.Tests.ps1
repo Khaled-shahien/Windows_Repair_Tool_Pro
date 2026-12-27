@@ -63,12 +63,6 @@ Describe 'On a real Windows' {
         if (Test-WrtpTweak $_) { Set-ItResult -Skipped -Because 'this machine has it on already'; return }
         $before = Get-TweakState $_
         $r = Set-WrtpTweak $_
-        if ($_ -eq 'tweak_hibernation' -and $r.State -eq 'failed') {
-            # Virtual machines cannot hibernate. Then nothing may be left behind.
-            Get-TweakState $_ | Should -Be $before
-            Get-Change $_ | Should -BeNullOrEmpty
-            Set-ItResult -Skipped -Because 'this machine cannot hibernate'; return
-        }
         ($r.State + ' ' + ($r.Messages -join ' ')).Trim() | Should -Be 'done'
         Test-WrtpTweak $_ | Should -BeTrue
         $r = Undo-WrtpTweak $_
@@ -104,7 +98,8 @@ Describe 'On a real Windows' {
     }
     It 'removes old junk only, and does not follow a link' {
         $temp = Join-Path (Get-WrtpUserFolder) 'AppData\Local\Temp'
-        $outside = Join-Path ([string]$TestDrive) 'outside'
+        # Not in $TestDrive: that is a part of the temporary files, which are cleaned
+        $outside = Join-Path ([IO.Path]::GetPathRoot([Environment]::SystemDirectory)) 'winrtp-outside'
         New-Item -ItemType Directory -Path $outside, (Join-Path $temp 'winrtp-old') | Out-Null
         $old = (Get-Date).AddDays(-9)
         foreach ($f in (Join-Path $outside 'keep.txt'), (Join-Path $temp 'winrtp-old\junk.txt'), (Join-Path $temp 'winrtp-new.txt')) { [IO.File]::WriteAllText($f, 'x') }
@@ -125,7 +120,7 @@ Describe 'On a real Windows' {
             foreach ($c in ($script:Secret).ToCharArray()) { $s.AppendChar($c) }
             return $s
         }
-        Mock Select-WrtpAccount { Get-WrtpAccounts | Where-Object { $_.Name -like 'winrtp-*' } | Where-Object $filter }
+        Mock Select-WrtpAccount { if (-not $filter) { $filter = { $true } }; Get-WrtpAccounts | Where-Object { $_.Name -like 'winrtp-*' } | Where-Object $filter }
         function Set-Typed { $script:Typed = New-Object System.Collections.Queue; foreach ($a in $args) { $script:Typed.Enqueue($a) } }
         function Get-Mine { Get-WrtpAccounts | Where-Object { $_.Name -like 'winrtp-*' } }
         $script:Secret = 'Aa1!' + [guid]::NewGuid().ToString('N')
