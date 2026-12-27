@@ -367,7 +367,7 @@ function New-WrtpChangeItem($want) {
             return [pscustomobject]@{ Type = 'service'; Name = $want.Name; New = $want.Value; Old = $start; OldRunning = (Test-WrtpServiceRunning $want.Name) }
         }
         'hibernate' {
-            $on = ((Get-WrtpReg 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' 'HibernateEnabled').Text -ne '0')
+            $on = Test-WrtpHibernation
             if ($on -eq $want.Value) { return $null }
             return [pscustomobject]@{ Type = 'hibernate'; New = $want.Value; Old = $on }
         }
@@ -450,7 +450,7 @@ function Undo-WrtpChangeItem($item) {
             return 'restored'
         }
         'hibernate' {
-            $now = ((Get-WrtpReg 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' 'HibernateEnabled').Text -ne '0')
+            $now = Test-WrtpHibernation
             if ($now -eq $item.Old) { return 'already' }
             $v = 'off'; if ($item.Old) { $v = 'on' }
             $r = Invoke-WrtpNative 'powercfg.exe' @('/hibernate', $v)
@@ -724,7 +724,7 @@ function Test-WrtpWant($want, [switch]$withOld) {
             return ($withOld -and $null -ne $want.Before -and $v.Text -eq $want.Before)
         }
         'service'   { return ((Get-WrtpServiceStart $want.Name) -eq $want.Value) }
-        'hibernate' { return (((Get-WrtpReg 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' 'HibernateEnabled').Text -ne '0') -eq $want.Value) }
+        'hibernate' { return ((Test-WrtpHibernation) -eq $want.Value) }
         'power'     { $p = Get-WrtpPowerPlan; return ($p -and (@(Get-WrtpOwnPlans) -contains $p)) }
     }
     return $false
@@ -767,6 +767,11 @@ function Set-WrtpTweak([string]$id) {
     return $res
 }
 
+# The setting alone is not enough: a PC that cannot hibernate has it too, but no hiberfil.sys
+function Test-WrtpHibernation {
+    if ((Get-WrtpReg 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' 'HibernateEnabled').Text -eq '0') { return $false }
+    return ([IO.Directory]::GetFiles([IO.Path]::GetPathRoot([Environment]::SystemDirectory), 'hiberfil.sys').Count -gt 0)
+}
 # Turns a tweak off: the earlier values if they are known, otherwise what a new Windows has.
 function Undo-WrtpTweak([string]$id) {
     if (-not $WrtpTweaks.Contains($id)) { throw ('Unknown tweak: ' + $id) }
@@ -787,13 +792,17 @@ function Undo-WrtpTweak([string]$id) {
         for ($n = $all.Count - 1; $n -ge 0; $n--) {
             $w = $all[$n]
             if (-not (Test-WrtpWant $w -withOld)) { continue }
-            try { Reset-WrtpWant $w; $did = $true } catch { $failed = $true; $res.Messages += $_.Exception.Message }
+            try {
+                $why = @(Reset-WrtpWant $w | Where-Object { $_ -is [string] })
+                if ($why.Count -gt 0) { $res.Messages += $why } else { $did = $true }
+            } catch { $failed = $true; $res.Messages += $_.Exception.Message }
         }
     }
     if ($did) { $res.State = 'done'; $res.After = $tweak.After }
     if ($failed) { $res.State = 'failed'; if ($did) { $res.State = 'partly' } }
     return $res
 }
+# Says why when there is nothing to bring back
 function Reset-WrtpWant($want) {
     switch ($want.Type) {
         'reg' {
@@ -807,8 +816,9 @@ function Reset-WrtpWant($want) {
         }
         'service' { Set-WrtpServiceStart $want.Name $want.Default; Start-Service -Name $want.Name -ErrorAction SilentlyContinue }
         'hibernate' {
+            # Virtual machines and some PCs cannot hibernate. That is how they are, not something that went wrong.
             $r = Invoke-WrtpNative 'powercfg.exe' @('/hibernate', 'on')
-            if ($r.Code -ne 0) { throw 'Windows refused to change hibernation on this PC.' }
+            if ($r.Code -ne 0) { return 'Hibernation is not available on this PC, so it stays off.' }
         }
         'power' { Reset-WrtpPowerPlan }
     }

@@ -1656,7 +1656,9 @@ function Start-Change([string]$way, $tool) {
         $r = $out | Select-Object -Last 1
         if ($r -and $r.State -eq 'already') {
             $key = 'AlreadyOff'; if ($s.Way -eq 'on') { $key = 'AlreadyOn' }
-            Set-Status ((T $key) -f (Get-ShownName $s.Tool)) 'info'
+            $text = (T $key) -f (Get-ShownName $s.Tool)
+            if (@($r.Messages).Count -gt 0) { $text = @($r.Messages) -join ' ' }
+            Set-Status $text 'info'
             Update-TweakState
             return
         }

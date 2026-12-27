@@ -232,6 +232,40 @@ Describe 'WinRTP-Core' {
         }
     }
 
+    Context 'Hibernation' {
+        BeforeEach {
+            $script:calls = @()
+            Set-WrtpReg 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' 'HibernateEnabled' 'DWord' '1'
+        }
+        It 'turns it off and on again' {
+            Mock Test-WrtpHibernation { $script:calls[-1] -ne '/hibernate off' }
+            Mock Invoke-WrtpNative { $script:calls += ($arguments -join ' '); [pscustomobject]@{ Code = 0; Output = '' } }
+            (Set-WrtpTweak 'tweak_hibernation').State | Should -Be 'done'
+            (Undo-WrtpTweak 'tweak_hibernation').State | Should -Be 'done'
+            $script:calls | Should -Be '/hibernate off', '/hibernate on'
+        }
+        It 'does not call a PC that cannot hibernate a failure' {
+            Mock Test-WrtpHibernation { $false }
+            Mock Invoke-WrtpNative { $script:calls += ($arguments -join ' '); [pscustomobject]@{ Code = 1; Output = 'not supported' } }
+            (Set-WrtpTweak 'tweak_hibernation').State | Should -Be 'already'
+            $script:calls.Count | Should -Be 0
+            $r = Undo-WrtpTweak 'tweak_hibernation'
+            $r.State | Should -Be 'already'
+            $r.Messages | Should -Be 'Hibernation is not available on this PC, so it stays off.'
+        }
+        It 'fails when an earlier setting cannot be brought back' {
+            Save-WrtpChange ([pscustomobject]@{ Id = 'h'; Tool = 'tweak_hibernation'; Title = ''; Time = ''; Items = @([pscustomobject]@{ Type = 'hibernate'; New = $false; Old = $true }) })
+            Mock Test-WrtpHibernation { $false }
+            Mock Invoke-WrtpNative { [pscustomobject]@{ Code = 1; Output = '' } }
+            (Undo-WrtpTweak 'tweak_hibernation').State | Should -Be 'failed'
+            @(Get-WrtpChanges).Count | Should -Be 1
+        }
+        It 'is off when the setting says so' {
+            Set-WrtpReg 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' 'HibernateEnabled' 'DWord' '0'
+            Test-WrtpHibernation | Should -BeFalse
+        }
+    }
+
     Context 'Power plans' {
         BeforeEach { $script:calls = @() }
         It 'goes back to the plan that was used before and deletes its own plan' {
