@@ -66,11 +66,11 @@ Captured from the running app on Windows 11.
   Surface packs, with optional BIOS / firmware updates. For Acer, Toshiba /
   Dynabook, ASUS, MSI, Samsung and others it installs the maker's driver app
   and the Windows Update drivers they publish, and opens the official page
-- Microsoft Surface driver & firmware packs: detects the exact Surface model
-  (Laptop, Laptop Go, Laptop Studio, Pro, Book, Go, Studio; Intel, AMD and
-  Snapdragon variants) and installs the official `.msi` that matches the
-  Windows build, or downloads it to the USB stick for another device. The
-  Microsoft signature is checked before anything is installed
+- Microsoft Surface driver & firmware packs: recognises the model by the name and
+  number that the device reports (Laptop, Laptop Go, Laptop Studio, Pro, Book, Go,
+  Studio; Intel, AMD and Snapdragon variants) and installs the official `.msi` for
+  it and for this version of Windows, or downloads it to the USB stick for another
+  device. A pack made for another model or a newer Windows is refused
 - Detailed device specifications: system and motherboard, CPU, every RAM
   module, drives with health and temperature, GPUs, displays, sound card,
   network and Wi-Fi adapters, battery, Windows, security, and other devices,
@@ -138,12 +138,14 @@ docs/
 
 A card in the window starts a label of the batch file in its own console window
 and waits for its exit code (0 done, 1 failed, 2 cancelled, 3 restart needed,
-4 partly done, 5 nothing changed), so the window and the classic menu always run the
+4 partly done, 5 nothing changed, 9 not known), so the window and the classic menu always run the
 same commands. Tweaks run in the background without a console.
 
 WinRTP keeps its own files in `%ProgramFiles%\WinRTP`, where only administrators
-can write: the scripts of the exe (`app`), the undo list and history (`Data`),
-saved settings (`Backups`) and downloaded tools.
+can write: the scripts of the exe (`app`, one folder for each build), the undo list and
+history (`Data`), saved settings (`Backups`), logs (`Logs`), working files (`Temp`) and
+downloaded tools (`Tools`, `HPIA`). The language of the window is kept in
+`%APPDATA%\WinRTP-GUI`. Reports go to the Desktop.
 
 ## Getting started
 
@@ -201,10 +203,16 @@ Many tools make real changes to Windows (registry, services, network, disks).
 Read what a tool says before you continue. Settings can be put back from
 "Undo & activity", but deleted files, accounts and keys cannot. For anything big,
 make a restore point first (the button is in the sidebar), and do not interrupt DISM,
-SFC, CHKDSK or Defender scans. Tools that are downloaded are checked for the
-signature of their maker before they start. The exe
-is not code-signed, so SmartScreen or an antivirus may warn about it; the full
-source is in this repository for review.
+SFC, CHKDSK or Defender scans.
+
+RAMMap and HP Image Assistant start only with a valid signature of their maker. A Surface
+pack whose contents were changed is always refused, and one that Microsoft did not sign is
+installed only after an extra question. Programs, runtimes and the Office tool come through
+Winget, which compares each file with the checksum in its list.
+
+Firmware and BIOS updates cannot be taken back, not even with a restore point. The exe is
+not code-signed, so SmartScreen or an antivirus may warn about it; the full source is in
+this repository for review.
 
 ## Project status
 
