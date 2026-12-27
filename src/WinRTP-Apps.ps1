@@ -15,7 +15,10 @@ param(
     [string]$ListFile = ''
 )
 
+# Modules of the Documents folder can be changed by every program, and this file runs as administrator
+$env:PSModulePath = $PSHOME + '\Modules'
 $ErrorActionPreference = 'Continue'
+. (Join-Path (Split-Path -Parent $PSCommandPath) 'WinRTP-Core.ps1')
 # 0 done, 1 failed, 2 cancelled, 3 restart needed, 4 partly done
 $script:ExitCode = 2
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
@@ -34,31 +37,38 @@ $Catalog = @(Import-Csv -LiteralPath $CsvPath)
 $i = 0
 foreach ($a in $Catalog) { $i++; $a | Add-Member -NotePropertyName No -NotePropertyValue $i -Force }
 
-$LogDir = Join-Path $env:ProgramData 'WinRTP\Logs'
-$LogFile = Join-Path $LogDir ('apps-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
-function Write-Log([string]$t) { try { Add-Content -LiteralPath $LogFile -Value ((Get-Date -Format 'HH:mm:ss') + '  ' + $t) } catch { } }
+$LogFile = Join-Path (Get-WrtpPath 'Logs') ('apps-' + (Get-WrtpStamp) + '.log')
+function Write-Log([string]$t) { try { [void](Get-WrtpFolder 'Logs'); Add-Content -LiteralPath $LogFile -Value ((Format-WrtpDate (Get-Date) 'HH:mm:ss') + '  ' + $t) } catch { } }
 
-# Winget exit codes that mean "nothing to do" or "done, restart later"
-$AlreadyCodes = @(-1978335189, -1978335135)
-$RebootCodes = @(3010, 1641, -1978335215)
+# Winget exit codes that mean "nothing to do" or "done, restart to finish"
+# https://github.com/microsoft/winget-cli/blob/master/doc/windows/package-manager/winget/returnCodes.md
+$AlreadyCodes = @(-1978335189, -1978335135, -1978334963)
+$RebootCodes = @(3010, 1641, -1978334967, -1978334965)
+$FailText = @{
+    -1978335215 = 'the file is not the one that its maker published'
+    -1978334966 = 'restart the PC first, then try again'
+    -1978335212 = 'not found in Winget'
+}
 
 function Test-Winget {
-    if (Get-Command winget -ErrorAction SilentlyContinue) { return $true }
+    if (Get-WrtpWinget) { return $true }
     Write-Line '[X] Winget (App Installer) is not available on this PC.' 'Red'
-    Write-Line '    Run "Install Winget" from the Apps menu of WinRTP, or install App Installer from the Microsoft Store.' 'Yellow'
+    Write-Line '    Install "App Installer" from the Microsoft Store first.' 'Yellow'
     return $false
 }
 
 function Test-Installed($app) {
-    $null = winget list --id $app.Id --exact --source $app.Source --accept-source-agreements --disable-interactivity 2>$null
+    $winget = Get-WrtpWinget
+    $null = & $winget list --id $app.Id --exact --source $app.Source --accept-source-agreements --disable-interactivity 2>$null
     return ($LASTEXITCODE -eq 0)
 }
 
 function Install-App($app) {
+    $winget = Get-WrtpWinget
     $wa = @('install', '--id', $app.Id, '--exact', '--source', $app.Source, '--silent',
         '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity')
     # Out-Host: winget's own text must not become part of the answer of this function
-    & winget @wa | Out-Host
+    & $winget @wa | Out-Host
     return $LASTEXITCODE
 }
 
@@ -86,7 +96,11 @@ function Install-Apps($apps) {
         if ($code -eq 0) { $st = 'Installed'; $col = 'Green' }
         elseif ($AlreadyCodes -contains $code) { $st = 'Already installed'; $col = 'DarkGreen' }
         elseif ($RebootCodes -contains $code) { $st = 'Installed (restart needed)'; $col = 'Yellow' }
-        else { $st = 'Failed (code ' + $code + ')'; $col = 'Red' }
+        else {
+            $why = $FailText[[int]$code]
+            if (-not $why) { $why = 'code ' + $code }
+            $st = 'Failed (' + $why + ')'; $col = 'Red'
+        }
         Write-Line ('    ' + $st) $col
         $res += [pscustomobject]@{ Name = $a.Name; State = $st }
     }
@@ -95,13 +109,13 @@ function Install-Apps($apps) {
     Write-Title 'Result'
     foreach ($r in $res) {
         $col = 'Green'
-        if ($r.State -like 'Failed*') { $col = 'Red' } elseif ($r.State -like '*restart*') { $col = 'Yellow' } elseif ($r.State -like 'Already*') { $col = 'DarkGreen' }
+        if ($r.State -like 'Failed*') { $col = 'Red' } elseif ($r.State -like '*restart needed*') { $col = 'Yellow' } elseif ($r.State -like 'Already*') { $col = 'DarkGreen' }
         Write-Line (('  {0,-36} {1}' -f $r.Name, $r.State)) $col
     }
     $ok = @($res | Where-Object { $_.State -notlike 'Failed*' }).Count
     $bad = $res.Count - $ok
     $script:ExitCode = 0
-    if (@($res | Where-Object { $_.State -like '*restart*' }).Count -gt 0) { $script:ExitCode = 3 }
+    if (@($res | Where-Object { $_.State -like '*restart needed*' }).Count -gt 0) { $script:ExitCode = 3 }
     if ($bad -gt 0) { $script:ExitCode = 4; if ($ok -eq 0) { $script:ExitCode = 1 } }
     Write-Line ''
     Write-Line ('Done: ' + $ok + ' ready, ' + $bad + ' failed.') 'White'
@@ -167,7 +181,6 @@ function Show-Menu {
 # Loaded by the tests: nothing runs
 if ($MyInvocation.InvocationName -eq '.') { return }
 $Host.UI.RawUI.WindowTitle = 'WinRTP - Apps Bundle | Created By Eng / Khaled Shahien'
-New-Item -ItemType Directory -Force -Path $LogDir -ErrorAction SilentlyContinue | Out-Null
 switch ($Action) {
     'menu' {
         $apps = @(Show-Menu)

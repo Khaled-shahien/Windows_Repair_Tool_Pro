@@ -14,7 +14,10 @@ param(
     [string]$Page = 'info'
 )
 
+# Modules of the Documents folder can be changed by every program, and this file runs as administrator
+$env:PSModulePath = $PSHOME + '\Modules'
 $ErrorActionPreference = 'Continue'
+. (Join-Path (Split-Path -Parent $PSCommandPath) 'WinRTP-Core.ps1')
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms
 
 $script:Lang = $Lang
@@ -289,7 +292,8 @@ $CollectWork = {
     $r.Bio = @($pnp | Where-Object { $_.PNPClass -eq 'Biometric' } | ForEach-Object { [string]$_.Name })
     $r.Reader = @($pnp | Where-Object { $_.Name -match 'Card Reader|SD Host|SD/MMC|Memory Card' } | ForEach-Object { [string]$_.Name })
     $r.Audio = @(Q Win32_SoundDevice | ForEach-Object { [string]$_.Name })
-    $r.Mics = @($pnp | Where-Object { $_.PNPClass -eq 'AudioEndpoint' -and $_.Name -match 'Microphone|Mic' } | ForEach-Object { [string]$_.Name })
+    # {0.0.0. is an output and {0.0.1. an input, in every language of Windows
+    $r.Mics = @($pnp | Where-Object { $_.PNPClass -eq 'AudioEndpoint' -and [string]$_.PNPDeviceID -like '*{0.0.1.*' } | ForEach-Object { [string]$_.Name })
     $b = Q Win32_Battery | Select-Object -First 1
     $r.HasBattery = [bool]$b
     $r.BatName = ''
@@ -305,7 +309,7 @@ $CollectWork = {
         if ($cc) { $r.Cycles = [int]$cc.CycleCount }
         if ($r.Design -le 0 -or $r.Full -le 0) {
             try {
-                $x = Join-Path $env:TEMP ('WinRTP-battery-' + [guid]::NewGuid().ToString('N') + '.xml')
+                $x = Join-Path (Get-WrtpFolder 'Temp') ('battery-' + [guid]::NewGuid().ToString('N') + '.xml')
                 & powercfg.exe /batteryreport /xml /output $x | Out-Null
                 [xml]$doc = Get-Content -LiteralPath $x -Raw
                 $bat = @($doc.BatteryReport.Batteries.Battery)[0]
@@ -952,9 +956,9 @@ function Show-Page-mic {
     $hs = New-HStack
     $hs.Margin = Thk 0 16 0 0
     $a = New-Btn (L 'Open the level meter' 'افتح مؤشر الصوت') 0xE720 'primary'
-    $a.Add_Click({ try { Start-Process 'ms-settings:sound' } catch { } })
+    $a.Add_Click({ Open-WrtpLink 'ms-settings:sound' })
     $b = New-Btn (L 'Open the voice recorder' 'افتح مسجل الصوت') 0xE7C8
-    $b.Add_Click({ try { Start-Process 'explorer.exe' 'shell:AppsFolder\Microsoft.WindowsSoundRecorder_8wekyb3d8bbwe!App' } catch { } })
+    $b.Add_Click({ Open-WrtpLink 'shell:AppsFolder\Microsoft.WindowsSoundRecorder_8wekyb3d8bbwe!App' })
     [void]$hs.Children.Add($a); [void]$hs.Children.Add($b)
     [void]$p.Children.Add($hs)
     $tip = New-Text (L 'No sound? Check Settings > Privacy > Microphone and that the microphone is not muted.' 'لا يوجد صوت؟ راجع الإعدادات > الخصوصية > الميكروفون وتأكد أن المايك غير مكتوم.') 12.5 '#6F7896' -Wrap
@@ -986,7 +990,7 @@ function Show-Page-camera {
     [void]$p.Children.Add($tx)
     $b = New-Btn (L 'Open the camera' 'افتح الكاميرا') 0xE722 'primary'
     $b.Margin = Thk 0 16 0 0; $b.HorizontalAlignment = 'Left'
-    $b.Add_Click({ try { Start-Process 'microsoft.windows.camera:' } catch { try { Start-Process 'ms-settings:privacy-webcam' } catch { } } })
+    $b.Add_Click({ Open-WrtpLink 'microsoft.windows.camera:' })
     [void]$p.Children.Add($b)
     $c.Child = $p
     [void]$s.Children.Add($c)
@@ -1075,8 +1079,9 @@ function Show-Page-battery {
     $b = New-Btn (L 'Full battery report (Windows)' 'تقرير البطارية الكامل (ويندوز)') 0xE9F9
     $b.Margin = Thk 0 12 0 0; $b.HorizontalAlignment = 'Left'
     $b.Add_Click({
-        $out = Join-Path ([Environment]::GetFolderPath('Desktop')) 'battery-report.html'
-        try { & powercfg.exe /batteryreport /output $out | Out-Null; Start-Process $out } catch { }
+        $out = Join-Path (Get-WrtpDesktop) 'battery-report.html'
+        & powercfg.exe /batteryreport /output $out | Out-Null
+        if (Test-Path -LiteralPath $out) { Open-WrtpLink $out }
     })
     [void]$lp.Children.Add($b)
     $c2.Child = $lp
@@ -1264,9 +1269,9 @@ function Show-Page-wireless {
     [void]$s.Children.Add($c)
     $hs = New-HStack
     $a = New-Btn (L 'Open the Wi-Fi list' 'افتح قائمة الواي فاي') 0xE701 'primary'
-    $a.Add_Click({ try { Start-Process 'ms-availablenetworks:' } catch { } })
+    $a.Add_Click({ Open-WrtpLink 'ms-availablenetworks:' })
     $b2 = New-Btn (L 'Bluetooth settings' 'إعدادات البلوتوث') 0xE702
-    $b2.Add_Click({ try { Start-Process 'ms-settings:bluetooth' } catch { } })
+    $b2.Add_Click({ Open-WrtpLink 'ms-settings:bluetooth' })
     [void]$hs.Children.Add($a); [void]$hs.Children.Add($b2)
     [void]$s.Children.Add($hs)
     $tip = New-Text (L 'No networks at all with Wi-Fi on usually means a weak antenna or a disabled card (airplane mode).' 'عدم ظهور أي شبكات مع تشغيل الواي فاي غالبًا يعني ضعف الأنتينا أو أن الكارت مقفول (وضع الطيران).') 12.5 '#6F7896' -Wrap
@@ -1330,7 +1335,7 @@ function Get-ReportHtml {
     if ($i) { $head = HtmlEnc ($ui.AppModel.Text + '  |  S/N ' + $i.Serial + '  |  ' + $i.Cpu + '  |  ' + ('{0:N0} GB RAM' -f ($i.Ram / 1GB))) }
     $title = HtmlEnc (L 'Laptop Test Report' 'تقرير اختبار اللابتوب')
     $c1 = HtmlEnc (L 'Test' 'الاختبار'); $c2 = HtmlEnc (L 'Result' 'النتيجة'); $c3 = HtmlEnc (L 'Details' 'التفاصيل')
-    $when = Get-Date -Format 'yyyy-MM-dd HH:mm'
+    $when = Format-WrtpDate (Get-Date)
     return ('<!DOCTYPE html><html dir="' + $dir + '"><head><meta charset="utf-8"><title>' + $title + '</title>' +
         '<style>body{font-family:Segoe UI,Tahoma,sans-serif;background:#0e1120;color:#e6e9f5;margin:32px}h1{margin:0 0 6px}p{color:#8790b0}' +
         'table{border-collapse:collapse;width:100%;margin-top:18px}td,th{border-bottom:1px solid #232a48;padding:10px;text-align:start}th{color:#8790b0;font-weight:600}</style></head>' +
@@ -1340,11 +1345,11 @@ function Get-ReportHtml {
 function Save-Report {
     $m = 'Laptop'
     if ($script:Info -and $script:Info.Model) { $m = ($script:Info.Model -replace '[^\w\- ]', '').Trim() }
-    $out = Join-Path ([Environment]::GetFolderPath('Desktop')) ('WinRTP-Laptop-Test-' + $m + '-' + (Get-Date -Format 'yyyyMMdd-HHmm') + '.html')
+    $out = Join-Path (Get-WrtpDesktop) ('WinRTP-Laptop-Test-' + $m + '-' + (Format-WrtpDate (Get-Date) 'yyyyMMdd-HHmm') + '.html')
     [IO.File]::WriteAllText($out, (Get-ReportHtml), (New-Object Text.UTF8Encoding $true))
     $ui.PageState.Text = (L 'Saved to the Desktop: ' 'تم الحفظ على سطح المكتب: ') + [IO.Path]::GetFileName($out)
     $ui.PageState.Foreground = Brush '#34D399'
-    try { Start-Process $out } catch { }
+    Open-WrtpLink $out
 }
 function Show-Report {
     Stop-PageTimer

@@ -16,6 +16,8 @@ param(
     [string]$Action = 'health-report'
 )
 
+# Modules of the Documents folder can be changed by every program, and this file runs as administrator
+$env:PSModulePath = $PSHOME + '\Modules'
 $ErrorActionPreference = 'Continue'
 . (Join-Path (Split-Path -Parent $PSCommandPath) 'WinRTP-Core.ps1')
 # 0 done, 1 failed, 2 cancelled, 4 partly done, 5 looked only, nothing was changed
@@ -32,18 +34,22 @@ function Format-Size([double]$b) {
     if ($b -ge 1KB) { return ('{0:N0} KB' -f ($b / 1KB)) }
     return ('{0:N0} B' -f $b)
 }
+# Gives an empty list on an error too, and remembers it: "nothing found" and "could not look" are not the same
+$script:QFailed = $false
 function Q($cls, $ns = 'root\cimv2', $filter = $null) {
+    $script:QFailed = $false
     try {
         if ($filter) { return @(Get-CimInstance -ClassName $cls -Namespace $ns -Filter $filter -ErrorAction Stop) }
         return @(Get-CimInstance -ClassName $cls -Namespace $ns -ErrorAction Stop)
-    } catch { return @() }
+    } catch { $script:QFailed = $true; return @() }
 }
-function Get-Desktop { return [Environment]::GetFolderPath('Desktop') }
 
 # ==================================================================
 # Windows / Office license status
 # ==================================================================
 $LicenseStatusText = @{ 0 = 'Not activated'; 1 = 'Activated'; 2 = 'Grace period (OOB)'; 3 = 'Grace period (OOT)'; 4 = 'Non-genuine grace'; 5 = 'Notification mode'; 6 = 'Extended grace' }
+# The state that a program reports to Windows Security: the second byte is 0x10 or 0x11 while it is on
+function Test-AntivirusOn($state) { return ((([int64]$state -shr 8) -band 0xF0) -eq 0x10) }
 function Get-LicenseInfo {
     $out = @()
     $prods = Q SoftwareLicensingProduct 'root\cimv2' "PartialProductKey IS NOT NULL"
@@ -183,7 +189,7 @@ function New-HealthReport {
     $sys += New-Item-Row 'Computer' (($maker + ' ' + $model).Trim())
     $sys += New-Item-Row 'Serial number' ([string]$bios.SerialNumber)
     $bd = ''
-    try { $bd = ([datetime]$bios.ReleaseDate).ToString('yyyy-MM-dd') } catch { }
+    try { $bd = Format-WrtpDate $bios.ReleaseDate 'yyyy-MM-dd' } catch { }
     $sys += New-Item-Row 'BIOS' (([string]$bios.SMBIOSBIOSVersion + '  ' + $bd).Trim())
     $sys += New-Item-Row 'Processor' (([string]$cpu.Name).Trim() + '  (' + $cpu.NumberOfCores + ' cores / ' + $cpu.NumberOfLogicalProcessors + ' threads)')
     $mods = Q Win32_PhysicalMemory
@@ -192,7 +198,7 @@ function New-HealthReport {
     $sys += New-Item-Row 'Memory' $ramTxt
     $sys += New-Item-Row 'Graphics' ((Q Win32_VideoController | ForEach-Object { [string]$_.Name }) -join ' + ')
     $inst = ''
-    try { $inst = ([datetime]$os.InstallDate).ToString('yyyy-MM-dd') } catch { }
+    try { $inst = Format-WrtpDate $os.InstallDate 'yyyy-MM-dd' } catch { }
     $sys += New-Item-Row 'Windows' (([string]$os.Caption).Trim() + '  ' + [string]$os.Version + '  (installed ' + $inst + ')')
     try {
         $up = (Get-Date) - [datetime]$os.LastBootUpTime
@@ -255,22 +261,25 @@ function New-HealthReport {
 
     Write-Line '  [5/8] Security' 'DarkGray'
     $sec = ''
-    $otherAv = @(Q AntiVirusProduct 'root\SecurityCenter2' | Where-Object { [string]$_.displayName -notmatch 'Windows Defender|Microsoft Defender' } | ForEach-Object { [string]$_.displayName } | Select-Object -Unique)
-    foreach ($n in $otherAv) { $sec += New-Item-Row 'Antivirus' $n 'ok' }
+    $other = @(Q AntiVirusProduct 'root\SecurityCenter2' | Where-Object { [string]$_.displayName -notmatch 'Windows Defender|Microsoft Defender' })
+    $otherOn = @($other | Where-Object { Test-AntivirusOn $_.productState } | ForEach-Object { [string]$_.displayName } | Select-Object -Unique)
+    $otherOff = @($other | ForEach-Object { [string]$_.displayName } | Where-Object { $otherOn -notcontains $_ } | Select-Object -Unique)
+    foreach ($n in $otherOn) { $sec += New-Item-Row 'Antivirus' $n 'ok' }
+    foreach ($n in $otherOff) { $sec += New-Item-Row 'Antivirus' ($n + ' (installed, but turned off)') 'warn' }
     try {
         $mp = Get-MpComputerStatus -ErrorAction Stop
         if ($mp.RealTimeProtectionEnabled -and $mp.AntivirusSignatureAge -lt 65535) {
             $st = 'ok'
             if ($mp.AntivirusSignatureAge -gt 7) { $st = 'warn'; $warn.Add('Defender signatures are ' + $mp.AntivirusSignatureAge + ' days old.') }
             $sec += New-Item-Row 'Microsoft Defender' ('Real-time protection on,  signatures ' + $mp.AntivirusSignatureAge + ' day(s) old') $st
-        } elseif ($otherAv.Count -gt 0) {
-            $sec += New-Item-Row 'Microsoft Defender' ('Off (' + ($otherAv -join ', ') + ' is protecting this PC)') 'ok'
+        } elseif ($otherOn.Count -gt 0) {
+            $sec += New-Item-Row 'Microsoft Defender' ('Off (' + ($otherOn -join ', ') + ' is protecting this PC)') 'ok'
         } else {
-            $sec += New-Item-Row 'Microsoft Defender' 'Real-time protection is off and no other antivirus was found' 'bad'
+            $sec += New-Item-Row 'Microsoft Defender' 'Real-time protection is off and no other antivirus is on' 'bad'
             $bad.Add('No antivirus is protecting this PC.')
         }
     } catch {
-        if ($otherAv.Count -eq 0) { $sec += New-Item-Row 'Antivirus' 'Not found' 'bad'; $bad.Add('No antivirus is protecting this PC.') }
+        if ($otherOn.Count -eq 0) { $sec += New-Item-Row 'Microsoft Defender' 'Could not be checked' 'warn' }
     }
     try {
         foreach ($fw in @(Get-NetFirewallProfile -ErrorAction Stop)) {
@@ -283,7 +292,8 @@ function New-HealthReport {
     Write-Line '  [6/8] Drivers' 'DarkGray'
     $drv = ''
     $prob = @(Q Win32_PnPEntity 'root\cimv2' 'ConfigManagerErrorCode <> 0' | Where-Object { $_.ConfigManagerErrorCode -ne 22 -and $_.ConfigManagerErrorCode -ne 45 })
-    if ($prob.Count -eq 0) { $drv += New-Item-Row 'Devices' 'Every device has a working driver' 'ok' }
+    if ($script:QFailed) { $drv += New-Item-Row 'Devices' 'Could not be checked' 'warn' }
+    elseif ($prob.Count -eq 0) { $drv += New-Item-Row 'Devices' 'Every device has a working driver' 'ok' }
     else {
         $warn.Add($prob.Count.ToString() + ' device(s) need a driver (use the Driver Center).')
         foreach ($p in $prob) { $n = [string]$p.Name; if (-not $n) { $n = [string]$p.PNPDeviceID }; $drv += New-Item-Row $n ('Problem code ' + $p.ConfigManagerErrorCode) 'warn' }
@@ -295,7 +305,7 @@ function New-HealthReport {
     $bsod = 0; $power = 0; $appc = 0
     try { $bsod = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 1001; ProviderName = 'Microsoft-Windows-WER-SystemErrorReporting'; StartTime = $since } -ErrorAction Stop).Count } catch { }
     try { $power = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 41; ProviderName = 'Microsoft-Windows-Kernel-Power'; StartTime = $since } -ErrorAction Stop).Count } catch { }
-    try { $appc = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000; StartTime = $since } -MaxEvents 500 -ErrorAction Stop).Count } catch { }
+    try { $appc = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000; ProviderName = 'Application Error'; StartTime = $since } -MaxEvents 500 -ErrorAction Stop).Count } catch { }
     $st = 'ok'; if ($bsod -gt 0) { $st = 'bad'; $bad.Add($bsod.ToString() + ' blue screen(s) in the last 30 days.') }
     $stb += New-Item-Row 'Blue screens (BSOD)' ([string]$bsod) $st
     $st = 'ok'; if ($power -gt 0) { $st = 'warn'; $warn.Add($power.ToString() + ' unexpected shutdown(s) in the last 30 days.') }
@@ -314,7 +324,7 @@ function New-HealthReport {
         if ($hf) {
             $age = [math]::Floor(((Get-Date) - [datetime]$hf.InstalledOn).TotalDays)
             $st = 'ok'; if ($age -gt 60) { $st = 'warn'; $warn.Add('The last Windows update was installed ' + $age + ' days ago.') }
-            $oth += New-Item-Row 'Last Windows update' (([datetime]$hf.InstalledOn).ToString('yyyy-MM-dd') + '  (' + $hf.HotFixID + ', ' + $age + ' days ago)') $st
+            $oth += New-Item-Row 'Last Windows update' (Format-WrtpDate $hf.InstalledOn 'yyyy-MM-dd' + '  (' + $hf.HotFixID + ', ' + $age + ' days ago)') $st
         }
     } catch { }
 
@@ -329,7 +339,7 @@ function New-HealthReport {
     $sections = @(@('System', $sys), @('Windows & Office license', $lic), @('Storage', $sto), @('Battery', $bat), @('Security', $sec), @('Drivers', $drv), @('Stability (last 30 days)', $stb), @('Startup & updates', $oth))
     $body = ''
     foreach ($s in $sections) { $body += '<h2>' + (HtmlEnc $s[0]) + '</h2><table>' + $s[1] + '</table>' }
-    $when = Get-Date -Format 'yyyy-MM-dd HH:mm'
+    $when = Format-WrtpDate (Get-Date)
     $html = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>PC Health Report - ' + (HtmlEnc $model) + '</title><style>' +
     'body{font-family:Segoe UI,Tahoma,sans-serif;background:#0e1120;color:#e6e9f5;margin:0;padding:32px;max-width:1000px}' +
     'h1{margin:0}h2{margin:28px 0 8px;font-size:17px;color:#9db0ff}p{color:#8790b0;margin:4px 0}' +
@@ -341,7 +351,7 @@ function New-HealthReport {
     '<p style="margin-top:28px">WinRTP - Windows Repair Tool Pro - Created By Eng / Khaled Shahien</p></body></html>'
     $safe = ($model -replace '[^\w\- ]', '').Trim()
     if (-not $safe) { $safe = 'PC' }
-    $out = Join-Path (Get-Desktop) ('WinRTP-Health-Report-' + $safe + '-' + (Get-Date -Format 'yyyyMMdd-HHmm') + '.html')
+    $out = Join-Path (Get-WrtpDesktop) ('WinRTP-Health-Report-' + $safe + '-' + (Format-WrtpDate (Get-Date) 'yyyyMMdd-HHmm') + '.html')
     [IO.File]::WriteAllText($out, $html, (New-Object Text.UTF8Encoding $true))
     Write-Line ''
     $col = 'Green'; if ($scoreCls -eq 'warn') { $col = 'Yellow' }; if ($scoreCls -eq 'bad') { $col = 'Red' }
@@ -351,7 +361,7 @@ function New-HealthReport {
     Write-Line ''
     $script:ExitCode = 0
     Write-Line ('[OK] Report saved to the Desktop: ' + (Split-Path -Leaf $out)) 'Green'
-    try { Start-Process $out } catch { }
+    Open-WrtpLink $out
 }
 
 # ==================================================================
@@ -552,8 +562,8 @@ function Show-BigFiles {
         $i++
         Write-Line (('  [{0,2}] {1,10}  {2}' -f $i, (Format-Size $f.Size), $f.Path)) 'Gray'
     }
-    $prof = $env:USERPROFILE
-    if ($d -eq ($env:SystemDrive + '\') -and (Test-Path -LiteralPath $prof)) {
+    $prof = Get-WrtpUserFolder
+    if ($d -eq [IO.Path]::GetPathRoot([Environment]::SystemDirectory) -and (Test-Path -LiteralPath $prof)) {
         Write-Line ''
         Write-Line 'Biggest folders in your user profile:' 'Yellow'
         $sizes = @()
@@ -569,7 +579,7 @@ function Show-BigFiles {
         $a = Read-Choice 'File number (0 = exit):'
         if (-not $a -or $a -eq '0') { break }
         $n = 0
-        if ([int]::TryParse($a, [ref]$n) -and $n -ge 1 -and $n -le $files.Count) { Start-Process explorer.exe ('/select,"' + $files[$n - 1].Path + '"') }
+        if ([int]::TryParse($a, [ref]$n) -and $n -ge 1 -and $n -le $files.Count) { Start-Process ([Environment]::GetFolderPath('Windows') + '\explorer.exe') ('/select,"' + $files[$n - 1].Path + '"') }
     }
 }
 
@@ -582,7 +592,7 @@ function Show-PauseUpdates {
     $cur = $null
     try { $cur = (Get-ItemProperty -LiteralPath $k -Name PauseUpdatesExpiryTime -ErrorAction Stop).PauseUpdatesExpiryTime } catch { }
     if ($cur) {
-        try { Write-Line ('Updates are paused until ' + ([datetime]::Parse($cur).ToLocalTime().ToString('yyyy-MM-dd')) + '.') 'Yellow' } catch { Write-Line 'Updates are paused.' 'Yellow' }
+        try { Write-Line ('Updates are paused until ' + (Format-WrtpDate ([datetime]::Parse($cur, [Globalization.CultureInfo]::InvariantCulture).ToLocalTime()) 'yyyy-MM-dd') + '.') 'Yellow' } catch { Write-Line 'Updates are paused.' 'Yellow' }
     } else { Write-Line 'Updates are not paused.' 'Green' }
     Write-Line ''
     Write-Line '  [1] Pause for 1 week     [2] 2 weeks     [3] 3 weeks     [4] 4 weeks     [5] 5 weeks' 'White'
@@ -601,7 +611,7 @@ function Show-PauseUpdates {
             foreach ($n in 'PauseFeatureUpdatesEndTime', 'PauseQualityUpdatesEndTime', 'PauseUpdatesExpiryTime') { Set-ItemProperty -LiteralPath $k -Name $n -Value $end.ToString($fmt, $inv) -ErrorAction Stop }
         } catch { $script:ExitCode = 1; Write-Line ('[X] ' + $_.Exception.Message) 'Red'; return }
         $script:ExitCode = 0
-        Write-Line ('[OK] Windows Update is paused until ' + $end.ToLocalTime().ToString('yyyy-MM-dd') + '. It resumes by itself after that.') 'Green'
+        Write-Line ('[OK] Windows Update is paused until ' + (Format-WrtpDate $end.ToLocalTime() 'yyyy-MM-dd') + '. It resumes by itself after that.') 'Green'
     } elseif ($a -match '^[Rr]$') {
         foreach ($n in 'PauseFeatureUpdatesStartTime', 'PauseQualityUpdatesStartTime', 'PauseUpdatesStartTime', 'PauseFeatureUpdatesEndTime', 'PauseQualityUpdatesEndTime', 'PauseUpdatesExpiryTime') {
             Remove-ItemProperty -LiteralPath $k -Name $n -ErrorAction SilentlyContinue
