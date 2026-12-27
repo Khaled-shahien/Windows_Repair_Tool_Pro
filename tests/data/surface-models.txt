@@ -1,0 +1,121 @@
+# System Model|System SKU|processor|download id of the pack ('' = Microsoft has none)
+# From learn.microsoft.com/surface/surface-system-sku-reference, 2026-10-27
+Surface 3|Surface_3|Intel|49040
+Surface 3|Surface_3_US1|Intel|49039
+Surface 3|Surface_3_US2|Intel|49920
+Surface 3|Surface_3_NAG|Intel|
+Surface 3|Surface_3_ROW|Intel|49041
+Surface Book 2|Surface_Book_1832|Intel|56261
+Surface Book 2|Surface_Book_1793|Intel|56261
+Surface Book 3|Surface_Book_3_1900|Intel|101315
+Surface Book 3|Surface_Book_3_1899|Intel|101315
+Surface Go|Surface_Go_1824_Consumer|Intel|57439
+Surface Go|Surface_Go_1824_Commercial|Intel|57439
+Surface Go|Surface_Go_1825_Commercial|Intel|57601
+Surface Go 2|Surface_Go_2_1901|Intel|101304
+Surface Go 2|Surface_Go_2_1926|Intel|101304
+Surface Go 2|Surface_Go_2_1927|Intel|101304
+Surface Go 3|Surface_Go_3_1901|Intel|103504
+Surface Go 3|Surface_Go_3_1926|Intel|103504
+Surface Go 3|Surface_Go_3_2022|Intel|103504
+Surface Go 4|Surface_Go_4_2067|Intel|105609
+Surface Hub 2S|Surface Hub 2S|Intel|
+Surface Hub 2S|Surface Hub 2S 85|Intel|
+Surface Hub 3|Surface Hub 3 50|Intel|
+Surface Hub 3|Surface Hub 3 85|Intel|
+Surface Laptop|Surface_Laptop|Intel|55489
+Surface Laptop 2|Surface_Laptop_2_1769_Consumer|Intel|57515
+Surface Laptop 2|Surface_Laptop_2_1769_Commercial|Intel|57515
+Surface Laptop 3|Surface_Laptop_3_1867:1868|Intel|100429
+Surface Laptop 3|Surface_Laptop_3_1872|Intel|100429
+Surface Laptop 3|Surface_Laptop_3_1873|AMD|100428
+Surface Laptop 4|Surface_Laptop_4_1958:1959|AMD|102923
+Surface Laptop 4|Surface_Laptop_4_1950:1951|Intel|102924
+Surface Laptop 4|Surface_Laptop_4_1952:1953|AMD|102923
+Surface Laptop 4|Surface_Laptop_4_1978:1979|Intel|102924
+Surface Laptop 5|Surface_Laptop_5_1950:1951|Intel|104679
+Surface Laptop 5|Surface_Laptop_5_for_Business_1950:1951|Intel|104679
+Surface Laptop 5|Surface_Laptop_5_1979|Intel|104679
+Surface Laptop 5|Surface_Laptop_5_for_Business_1979|Intel|104679
+Surface Laptop 6 for Business|Surface_Laptop_6_for_Business_2033|Intel|105946
+Surface Laptop 6 for Business|Surface_Laptop_6_for_Business_2035|Intel|105946
+Microsoft Surface Laptop, 7th Edition|Surface_Laptop_7th_Edition_2036|ARM|106120
+Microsoft Surface Laptop, 7th Edition|Surface_Laptop_7th_Edition_2037|ARM|106120
+Microsoft Surface Laptop, 7th Edition|Surface_Laptop_7th_Edition_For_Business_2036|ARM|106120
+Microsoft Surface Laptop, 7th Edition|Surface_Laptop_7th_Edition_For_Business_2037|ARM|106120
+Surface Laptop for Business 7th Edition with Intel|Surface_Laptop_7th_Edition_With_Intel_For_Business_2107|Intel|108014
+Surface Laptop for Business 7th Edition with Intel|Surface_Laptop_7th_Edition_With_Intel_For_Business_2108|Intel|108014
+Surface Laptop 5G for Business 7th Edition with Intel|Surface_Laptop_5G_7th_Edition_With_Intel_For_Business_2119|Intel|108347
+Surface Laptop 13in 1st Ed with Snapdragon|Surface_Laptop_13in_1st_Ed_with_Snapdragon_2095|ARM|108198
+Surface Laptop 13in 1st Ed with Snapdragon|Surface_Laptop_13in_1st_Ed_with_Snapdragon_2095_SEL|ARM|108198
+Surface Laptop for Business 13in 1st Ed with Snapdragon|Surface_Laptop_for_Business_13in_1st_Ed_with_Snapdragon_2095|ARM|108198
+Surface Laptop for Business 13in 1st Ed with Snapdragon|Surface_Laptop_for_Business_13in_1st_Ed_Snapdragon_2095_SEL|ARM|108198
+Surface Laptop for Business 13in 1st Ed Intel|Surface_Laptop_for_Business_13in_1st_Ed_Intel_2156|Intel|108670
+Surface Laptop for Business 13.8in 8th Ed Intel|Surface_Laptop_for_Business_13_8in_8th_Ed_Intel_2107|Intel|108669
+Surface Laptop for Business 13.8in 8th Ed Intel|Surface_Laptop_for_Business_13_8in_8th_Ed_Intel_2135|Intel|108669
+Surface Laptop for Business 15in 8th Ed Intel|Surface_Laptop_for_Business_15in_8th_Ed_Intel_2108|Intel|108669
+Surface Laptop for Business 15in 8th Ed Intel|Surface_Laptop_for_Business_15in_8th_Ed_Intel_2136|Intel|108669
+Surface Laptop 13.8in 8th Ed Snapdragon|Surface_Laptop_13_8in_8th_Ed_Snapdragon_2036|ARM|108705
+Surface Laptop 13.8in 8th Ed Snapdragon|Surface_Laptop_13_8in_8th_Ed_Snapdragon_2138|ARM|108705
+Surface Laptop 15in 8th Ed Snapdragon|Surface_Laptop_15in_8th_Ed_Snapdragon_2037|ARM|108705
+Surface Laptop 15in 8th Ed Snapdragon|Surface_Laptop_15in_8th_Ed_Snapdragon_2139|ARM|108705
+Surface Laptop for Business 13.8in 8th Ed Snapdragon|Surface_Laptop_for_Business_13_8in_8th_Ed_Snapdragon_2036|ARM|108705
+Surface Laptop for Business 13.8in 8th Ed Snapdragon|Surface_Laptop_for_Business_13_8in_8th_Ed_Snapdragon_2138|ARM|108705
+Surface Laptop for Business 15in 8th Ed Snapdragon|Surface_Laptop_for_Business_15in_8th_Ed_Snapdragon_2037|ARM|108705
+Surface Laptop for Business 15in 8th Ed Snapdragon|Surface_Laptop_for_Business_15in_8th_Ed_Snapdragon_2139|ARM|108705
+Surface Laptop 13in 2nd Ed Snapdragon|Surface_Laptop_13in_2nd_Ed_Snapdragon_2145|ARM|108876
+Surface Laptop for Business 13in 2nd Ed Snapdragon|Surface_Laptop_for_Business_13in_2nd_Ed_Snapdragon_2145|ARM|108876
+Surface Laptop Go|Surface_Laptop_Go_1943|Intel|102261
+Surface Laptop Go 2|Surface_Laptop_Go_2_2013|Intel|104251
+Surface Laptop Go 3|Surface_Laptop_Go_3_2013|Intel|105608
+Surface Laptop SE|Surface Laptop SE|Intel|
+Surface Laptop Studio|Surface_Laptop_Studio_1964|Intel|103505
+Surface Laptop Studio 2|Surface_Laptop_Studio_2_2029|Intel|105610
+Microsoft Surface Laptop Ultra|Surface_Laptop_Ultra_2115|Intel|108884
+Microsoft Surface Laptop Ultra|Surface_Laptop_Ultra_For_Business_2115|Intel|108884
+Surface Pro|Surface_Pro_1796|Intel|55484
+Surface Pro|Surface_Pro_1807|Intel|56278
+Surface Pro 6|Surface_Pro_6_1796_Consumer|Intel|57514
+Surface Pro 6|Surface_Pro_6_1796_Commercial|Intel|57514
+Surface Pro 7|Surface_Pro_7_1866|Intel|100419
+Surface Pro 7+|Surface_Pro_7+_1960|Intel|102633
+Surface Pro 7+|Surface_Pro_7+_with_LTE_Advanced_1961|Intel|102633
+Surface Pro 8|Surface_Pro_8_1983|Intel|103503
+Surface Pro 8|Surface_Pro_8_for_Business_1983|Intel|103503
+Surface Pro 8|Surface_Pro_8_for_Business_with_LTE_Advanced_1982|Intel|103503
+Surface Pro 9|Surface_Pro_9_2038|Intel|104680
+Surface Pro 9|Surface_Pro_9_for_Business_2038|Intel|104680
+Surface Pro 9|Surface_Pro_9_With_5G_1997|ARM|105941
+Surface Pro 9|Surface_Pro_9_With_5G_1996|ARM|105941
+Surface Pro X|Surface_Pro_X_1876|ARM|
+Surface Pro X|Surface_Pro_X_H_1876|ARM|
+Surface Pro X|Surface_Pro_X_2010|ARM|
+Surface Pro 10 for Business|Surface_Pro_10_for_Business_2079|Intel|105947
+Surface Pro 10 with 5G for Business|Surface_Pro_10_with_5G_for_Business_2077|Intel|106292
+Surface Pro 10 with 5G for Business|Surface_Pro_10_with_5G_for_Business_2078|Intel|106292
+Surface Pro 10 with 5G for Business|Surface_Pro_10_with_5G_for_Business_2121|Intel|106292
+Microsoft Surface Pro, 11th Edition|Surface_Pro_11th_Edition_2076|ARM|106119
+Microsoft Surface Pro, 11th Edition|Surface_Pro_11th_Edition_For_Business_2085|ARM|106119
+Microsoft Surface Pro with 5G, 11th Edition|Surface_Pro_with_5G_11th_Edition_2077|ARM|106119
+Microsoft Surface Pro with 5G, 11th Edition|Surface_Pro_with_5G_11th_Edition_2078|ARM|106119
+Microsoft Surface Pro with 5G, 11th Edition|Surface_Pro_with_5G_11th_Edition_For_Business_2077|ARM|106119
+Microsoft Surface Pro with 5G, 11th Edition|Surface_Pro_with_5G_11th_Edition_For_Business_2078|ARM|106119
+Surface Pro for Business 11th Edition with Intel|Surface_Pro_11th_Edition_With_Intel_For_Business_2103|Intel|108013
+Surface Pro 12in 1st Ed with Snapdragon|Surface_Pro_12in_1st_Ed_with_Snapdragon_2110|ARM|108199
+Surface Pro 12in 1st Ed with Snapdragon|Surface_Pro_12in_1st_Ed_with_Snapdragon_2110_SEL|ARM|108199
+Surface Pro for Business 12in 1st Ed with Snapdragon|Surface_Pro_for_Business_12in_1st_Ed_with_Snapdragon_2109|ARM|108199
+Surface Pro for Business 12in 1st Ed with Snapdragon|Surface_Pro_for_Business_12in_1st_Ed_Snapdragon_2109_SEL|ARM|108199
+Surface Pro for Business 13in 12th Ed Intel|Surface_Pro_for_Business_13in_12th_Ed_Intel_2103|Intel|108671
+Surface Pro for Business 13in 12th Ed Intel|Surface_Pro_for_Business_13in_12th_Ed_Intel_2134|Intel|108671
+Surface Pro 5G for Business 13in 12th Ed Intel|Surface_Pro_5G_for_Business_13in_12th_Ed_Intel_2077|Intel|108671
+Surface Pro 5G for Business 13in 12th Ed Intel|Surface_Pro_5G_for_Business_13in_12th_Ed_Intel_2078|Intel|108671
+Surface Pro 5G for Business 13in 12th Ed Intel|Surface_Pro_5G_for_Business_13in_12th_Ed_Intel_2132|Intel|108671
+Surface Pro 13in 12th Ed Snapdragon|Surface_Pro_13in_12th_Ed_Snapdragon_2076|ARM|108706
+Surface Pro 13in 12th Ed Snapdragon|Surface_Pro_13in_12th_Ed_Snapdragon_2140|ARM|108706
+Surface Pro for Business 13in 12th Ed Snapdragon|Surface_Pro_for_Business_13in_12th_Ed_Snapdragon_2085|ARM|108706
+Surface Pro for Business 13in 12th Ed Snapdragon|Surface_Pro_for_Business_13in_12th_Ed_Snapdragon_2141|ARM|108706
+Surface Pro 12in 2nd Ed Snapdragon|Surface_Pro_12in_2nd_Ed_Snapdragon_2148|ARM|108877
+Surface Pro for Business 12in 2nd Ed Snapdragon|Surface_Pro_for_Business_12in_2nd_Ed_Snapdragon_2149|ARM|108877
+Surface Studio|Surface_Studio|Intel|54311
+Surface Studio 2|Surface_Studio_2_1707_Commercial|Intel|57593
+Surface Studio 2+|Surface_Studio_2+_2028|Intel|104681
