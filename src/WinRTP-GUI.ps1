@@ -17,6 +17,8 @@ param(
     # Used by the tests: builds the window and returns before it is shown
     [switch]$Load
 )
+# Modules of the Documents folder can be changed by every program, and this file runs as administrator
+$env:PSModulePath = $PSHOME + '\Modules'
 $ErrorActionPreference = 'Stop'
 
 # ------------------------------------------------------------------
@@ -28,8 +30,8 @@ $needSta = [Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'
 if (-not $Preview -and (-not $isAdmin -or $needSta)) {
     $argList = "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$PSCommandPath`""
     # When the person answers No to Windows, there is nothing more to do
-    if (-not $isAdmin) { try { Start-Process powershell.exe -Verb RunAs -ArgumentList $argList } catch { exit } }
-    else { Start-Process powershell.exe -ArgumentList $argList }
+    if (-not $isAdmin) { try { Start-Process ($PSHOME + '\powershell.exe') -Verb RunAs -ArgumentList $argList } catch { exit } }
+    else { Start-Process ($PSHOME + '\powershell.exe') -ArgumentList $argList }
     exit
 }
 
@@ -92,6 +94,7 @@ $Str = @{
         Uptime        = 'Uptime'
         GPU           = 'Graphics'
         Loading       = 'Loading...'
+        NotAvailable  = 'Not available'
         UsedOf        = '{0} used of {1}'
         FreeOf        = '{0} free of {1}'
         UptimeFmt     = '{0}d {1}h {2}m'
@@ -119,6 +122,8 @@ $Str = @{
         Preview       = 'Preview  -  tools are turned off'
         PreviewOnly   = 'This is a preview. Start WinRTP normally to use its tools.'
         AlreadyRuns   = '{0} is already running. Look for its console window.'
+        PointWaits    = 'A restore point is being made already. {0} starts after it.'
+        NotInWindows  = '{0} is not part of this edition of Windows.'
         ResDone       = 'Done'
         ResFailed     = 'Did not work'
         ResCancelled  = 'Cancelled'
@@ -126,10 +131,15 @@ $Str = @{
         ResPartly     = 'Partly done'
         ResSeen       = 'Nothing changed'
         ResClosed     = 'Closed early'
+        ResFinished   = 'Finished, see its messages'
         ResultLine    = '{0}: {1}'
         PointFailed   = 'The restore point was not made, so "{0}" was not started.'
         SwitchOn      = 'On'
         SwitchOff     = 'Off'
+        SwitchUnknown = 'Not known'
+        TweakUnknown  = 'The state of {0} could not be read. Checking again...'
+        AlreadyOn     = '{0} was on already.'
+        AlreadyOff    = '{0} was off already.'
         TurnedOn      = '{0}: turned on'
         TurnedOff     = '{0}: turned off'
         TweakFailed   = '{0} could not be changed: {1}'
@@ -137,6 +147,12 @@ $Str = @{
         AfterSignout  = 'Sign out and in again to see the change.'
         AfterExplorer = 'Sign out and in again, or run "Fix Taskbar, Search & Explorer", to see the change.'
         WaitBusy      = 'A change is being written. Close the window in a moment.'
+        CloseTitle    = 'Close WinRTP?'
+        CloseRunning  = 'These tools are still running in their own windows. They go on without WinRTP, but it will not write down how they end.'
+        CloseStuck    = 'A change is taking much longer than usual. If you close now, it may stay half done.'
+        CloseHint     = 'Better: wait until they end, then close WinRTP.'
+        CloseYes      = 'Close anyway'
+        ListDamaged   = 'The list of changes was damaged. It was set aside, so changes from before that cannot be put back from here. The file: {0}'
         ActivityNav   = 'Undo & activity'
         ActivitySub   = 'Put back what WinRTP changed, and see how each tool ended.'
         ChangesTitle  = 'Changes you can put back'
@@ -232,6 +248,7 @@ $Str = @{
         Uptime        = 'مدة التشغيل'
         GPU           = 'كارت الشاشة'
         Loading       = 'جارِ التحميل...'
+        NotAvailable  = 'غير متاح'
         UsedOf        = 'مستخدم {0} من {1}'
         FreeOf        = 'متاح {0} من {1}'
         UptimeFmt     = '{0} يوم {1} ساعة {2} دقيقة'
@@ -258,7 +275,9 @@ $Str = @{
         Ready         = 'جاهز  -  يعمل بصلاحيات المسؤول'
         Preview       = 'معاينة  -  الأدوات متوقفة'
         PreviewOnly   = 'هذه معاينة فقط. شغّل WinRTP بالطريقة العادية لاستخدام أدواته.'
-        AlreadyRuns   = '{0} تعمل بالفعل. ابحث عن نافذة الأوامر الخاصة بها.'
+        AlreadyRuns   = 'الأداة «{0}» تعمل بالفعل. ابحث عن نافذة الأوامر الخاصة بها.'
+        PointWaits    = 'يجري إنشاء نقطة استعادة بالفعل، وستبدأ «{0}» بعدها.'
+        NotInWindows  = '«{0}» غير موجود في هذا الإصدار من ويندوز.'
         ResDone       = 'تم'
         ResFailed     = 'لم ينجح'
         ResCancelled  = 'أُلغي'
@@ -266,10 +285,15 @@ $Str = @{
         ResPartly     = 'تم جزئيًا'
         ResSeen       = 'لم يتغير شيء'
         ResClosed     = 'أُغلق مبكرًا'
+        ResFinished   = 'انتهى، راجع رسائله'
         ResultLine    = '{0}: {1}'
         PointFailed   = 'لم تُنشأ نقطة الاستعادة، لذلك لم يبدأ «{0}».'
         SwitchOn      = 'مفعّل'
         SwitchOff     = 'متوقف'
+        SwitchUnknown = 'غير معروف'
+        TweakUnknown  = 'تعذّرت قراءة حالة «{0}». يجري الفحص من جديد...'
+        AlreadyOn     = '«{0}» مفعّل من قبل.'
+        AlreadyOff    = '«{0}» متوقف من قبل.'
         TurnedOn      = '{0}: تم التفعيل'
         TurnedOff     = '{0}: تم الإيقاف'
         TweakFailed   = 'تعذّر تغيير {0}: {1}'
@@ -277,6 +301,12 @@ $Str = @{
         AfterSignout  = 'سجّل الخروج ثم الدخول ليظهر التغيير.'
         AfterExplorer = 'سجّل الخروج ثم الدخول، أو شغّل «إصلاح شريط المهام والبحث»، ليظهر التغيير.'
         WaitBusy      = 'يجري حفظ تغيير الآن. أغلق النافذة بعد لحظات.'
+        CloseTitle    = 'هل تريد إغلاق WinRTP؟'
+        CloseRunning  = 'ما زالت هذه الأدوات تعمل في نوافذها. ستكمل عملها دون WinRTP، لكنه لن يسجل نتيجتها.'
+        CloseStuck    = 'يستغرق أحد التغييرات وقتًا أطول من المعتاد. إن أغلقت الآن فقد يبقى ناقصًا.'
+        CloseHint     = 'الأفضل أن تنتظر حتى تنتهي ثم تغلق WinRTP.'
+        CloseYes      = 'إغلاق على أي حال'
+        ListDamaged   = 'كانت قائمة التغييرات تالفة فوُضعت جانبًا، لذلك لا يمكن إرجاع التغييرات الأقدم من هنا. الملف: {0}'
         ActivityNav   = 'التراجع والنشاط'
         ActivitySub   = 'أرجِع ما غيّره WinRTP، وشاهد نتيجة كل أداة.'
         ChangesTitle  = 'تغييرات يمكنك إرجاعها'
@@ -467,7 +497,7 @@ Add-Tool drivers driver_smart_install 1 'Smart Driver Install' 'التثبيت �
 Add-Tool drivers driver_oem_full 1 'Official Drivers for This Laptop' 'التعريفات الرسمية للابتوب' 'Uses the official tool of Dell, HP, Lenovo or Surface. For other makers it opens their page.' 'يستخدم الأداة الرسمية من Dell أو HP أو Lenovo أو Surface، ويفتح الصفحة الرسمية للشركات الأخرى.'
 Add-Tool drivers driver_scan                 0 'Scan for Missing Drivers'       'فحص القطع الناقصة تعريف'      'Lists devices with a missing or faulty driver and their Hardware IDs.'      'يعرض القطع التي ينقصها تعريف أو بها مشكلة مع الـ Hardware ID.'
 Add-Tool drivers driver_vendor_tools 1 'Manufacturer Driver Tools' 'أدوات الشركة المصنعة' 'Finds the maker of this PC and offers its official update tool.' 'يتعرف على الشركة المصنعة ويعرض أداة التحديث الرسمية الخاصة بها.'
-Add-Tool drivers driver_from_folder          1 'Install Drivers from USB Folder' 'تثبيت التعريفات من الفلاشة'  'Offline: installs only the drivers that match your devices from a folder.' 'بدون إنترنت: يثبت من فولدر التعريفات المطابقة لقطع جهازك فقط.'
+Add-Tool drivers driver_from_folder          1 'Install Drivers from USB Folder' 'تثبيت التعريفات من الفلاشة'  'Offline: installs only the drivers that match your devices from a folder.' 'بدون إنترنت: يثبت من المجلد التعريفات المطابقة لقطع جهازك فقط.'
 Add-Tool drivers driver_surface              1 'Surface Driver & Firmware Pack' 'حزمة تعريفات Surface'      'Detects the Surface model and installs Microsoft''s official .msi made for it and your Windows build.' 'يتعرف على موديل Surface ويثبت ملف التعريفات الرسمي (.msi) الخاص به وبإصدار ويندوز.'
 Add-Tool drivers driver_updater              1 'Windows Update Drivers'         'تعريفات Windows Update'       'Finds and installs drivers from Microsoft Windows Update.'   'يبحث عن التعريفات في Windows Update من مايكروسوفت ويثبتها.'
 Add-Tool drivers backup_drivers              0 'Backup All Drivers'             'نسخ احتياطي لكل التعريفات'    'Exports every installed driver to a folder.'                 'يصدّر كل التعريفات المثبتة إلى مجلد.'
@@ -501,20 +531,20 @@ Add-Tool techtools startup_manager 0 'Startup Manager'                 'إدار
 Add-Tool techtools speed_test      0 'Internet Speed & Connection Test' 'اختبار سرعة واتصال الإنترنت'       'Ping, packet loss, jitter, DNS time and download speed.' 'زمن الاستجابة وفقد البيانات وسرعة DNS وسرعة التحميل.'
 Add-Tool techtools network_info    0 'Network Information'             'معلومات الشبكة'                    'IP, router, DNS, MAC address, Wi-Fi details and public IP.' 'عنوان IP والراوتر و DNS وعنوان MAC وتفاصيل الواي فاي و IP الخارجي.'
 Add-Tool techtools big_files       0 'Biggest Files & Folders'         'أكبر الملفات والمجلدات'            'Finds what is filling a drive. Nothing is deleted.' 'يعرض ما يملأ القرص دون حذف أي شيء.'
-Add-Tool techtools browser_cache   1 'Clear Browser Cache'             'مسح كاش المتصفحات'                 'Chrome, Edge, Brave, Opera and Firefox. Passwords, history and cookies are kept.' 'كروم وإيدج وبريف وأوبرا وفايرفوكس، مع الاحتفاظ بكلمات المرور والسجل.'
+Add-Tool techtools browser_cache   1 'Clear Browser Cache'             'مسح كاش المتصفحات'                 'Chrome, Edge, Brave, Opera and Firefox. Passwords, history and cookies are kept.' 'كروم وإيدج وبريف وأوبرا وفايرفوكس، مع الاحتفاظ بكلمات المرور والسجل وملفات تعريف الارتباط.'
 Add-Tool techtools pause_updates   1 'Pause / Resume Windows Update'   'إيقاف / استئناف تحديثات ويندوز مؤقتًا' 'Pauses updates for 1 to 5 weeks, the same as Settings. Resumes by itself.' 'يوقف التحديثات من أسبوع إلى 5 أسابيع مثل الإعدادات، وتعود تلقائيًا.'
 Add-Tool techtools license_status  0 'Windows & Office License Status' 'حالة ترخيص ويندوز وأوفيس'          'Shows if Windows and Office are activated, the license type and days left.' 'يعرض هل ويندوز وأوفيس مفعّلان ونوع الترخيص والمدة المتبقية.'
 
 # --- Apps ---
 Add-Tool apps apps_updater_wizard     0 'Update Installed Programs'  'تحديث البرامج المثبتة'          'Shows available updates and installs the ones you pick.'  'يعرض التحديثات المتاحة ويثبت ما تختاره.'           -Sec manage
 Add-Tool apps search_install_app      0 'Search & Install Any App'   'ابحث وثبّت أي برنامج'           'Type an app name, pick it and install it silently.'       'اكتب اسم البرنامج واختره وثبته بصمت.'              -Sec manage
-Add-Tool apps install_core_runtimes   0 'Install Core Runtimes'      'تثبيت المكتبات الأساسية'        'C++ Redistributables, DirectX, .NET, WebView2 and more.'  'مكتبات C++ و DirectX و .NET و WebView2 وغيرها.'    -Sec manage
+Add-Tool apps install_core_runtimes   1 'Install Core Runtimes'      'تثبيت المكتبات الأساسية'        'C++ Redistributables, DirectX, .NET, WebView2 and more.'  'مكتبات C++ و DirectX و .NET و WebView2 وغيرها.'    -Sec manage
 Add-Tool apps install_all_apps        0 'Apps Bundle (pick from a list)' 'حزمة البرامج (اختر من قائمة)' 'Pick from 44 popular programs and install them in one go.' 'اختر من 44 برنامجًا شهيرًا وثبتها دفعة واحدة.'  -Sec manage
 Add-Tool apps backup_apps_list        0 'Backup Apps List'           'نسخ قائمة البرامج احتياطيًا'    'Exports your installed apps list with Winget.'            'يصدّر قائمة البرامج المثبتة عبر Winget.'           -Sec manage
 Add-Tool apps restore_apps_list       1 'Restore Apps from Backup'   'استعادة البرامج من النسخة'      'Reinstalls apps from a Winget export file.'               'يعيد تثبيت البرامج من ملف Winget المصدّر.'         -Sec manage
 Add-Tool apps apps_uninstaller_wizard 2 'Uninstall Programs' 'إزالة البرامج' 'Lists the installed programs and removes the one you type.' 'يعرض البرامج المثبتة ويزيل البرنامج الذي تكتبه.' -Sec manage
 $quickApps = @(
-    @('Google Chrome','Google.Chrome'), @('Mozilla Firefox','Mozilla.Firefox'), @('Brave Browser','XP8C9QZMS2PC1T'),
+    @('Google Chrome','Google.Chrome'), @('Mozilla Firefox','Mozilla.Firefox'), @('Brave Browser','Brave.Brave'),
     @('Internet Download Manager','Tonec.InternetDownloadManager'), @('Discord','Discord.Discord'), @('Zoom','Zoom.Zoom'),
     @('WhatsApp Desktop','WhatsApp.WhatsApp'), @('WinRAR','RARLab.WinRAR'), @('7-Zip','7zip.7zip'), @('Steam','Valve.Steam'),
     @('Epic Games Launcher','EpicGames.EpicGamesLauncher'), @('OBS Studio','OBSProject.OBSStudio'), @('VLC Media Player','VideoLAN.VLC')
@@ -597,7 +627,7 @@ Add-Note comp_cleanup no 'Removes old copies of Windows parts that updates have 
 Add-Note clean_updates no 'Deletes the Windows.old folder. You can no longer go back to the previous Windows, and files that are only in that folder are lost.' 'يحذف مجلد Windows.old. لن تستطيع الرجوع إلى نسخة ويندوز السابقة، وأي ملفات موجودة فيه فقط ستضيع.'
 Add-Note internet undo 'Clears the DNS cache and renews the address, so the connection drops for a moment. The deep reset is a separate question.' 'يمسح كاش DNS ويجدد العنوان، فينقطع الاتصال للحظات. إعادة الضبط العميقة لها سؤال منفصل.'
 Add-Note clean_events no 'Empties the Windows event logs. A copy of the System and Application logs is kept, and the Security log is not touched.' 'يفرّغ سجلات أحداث ويندوز. تُحفظ نسخة من سجلي System و Application، ولا يُمس سجل Security.'
-Add-Note rammap_optimizer none 'Downloads RAMMap from Microsoft if needed, checks its signature and empties cached memory. Programs may be slow for a moment.' 'يحمّل RAMMap من مايكروسوفت عند الحاجة ويتأكد من توقيعه، ثم يفرّغ الذاكرة المخزنة. قد تبطؤ البرامج للحظات.'
+Add-Note rammap_optimizer self 'Empties cached memory now with Microsoft RAMMap, after checking its signature. It can also do so every hour with a scheduled task, which the same tool removes. Programs may be slow for a moment.' 'يفرّغ الذاكرة المخزنة الآن بأداة RAMMap من مايكروسوفت بعد التأكد من توقيعها. ويمكنه تكرار ذلك كل ساعة بمهمة مجدولة تزيلها الأداة نفسها. قد تبطؤ البرامج للحظات.'
 Add-Note chkdsk no 'You choose between looking only and repairing. A repair of the Windows drive runs at the next restart.' 'تختار بين الفحص فقط والإصلاح. إصلاح قرص ويندوز يعمل عند إعادة التشغيل التالية.'
 Add-Note usb_rescue no 'Shows every hidden file on the drive you pick. No file is deleted.' 'يُظهر كل الملفات المخفية على القرص الذي تختاره. لا يُحذف أي ملف.'
 Add-Note write_protect_fix undo 'Turns off the write protection of the USB drive you pick. No file is deleted.' 'يلغي حماية الكتابة من الفلاشة التي تختارها. لا يُحذف أي ملف.'
@@ -624,20 +654,21 @@ Add-Note clear_defender_history no 'Clears the list in Windows Security. Files i
 Add-Note reset_hosts undo 'Shows your own entries, saves the file and then puts the original content back.' 'يعرض الإدخالات المضافة ويحفظ الملف، ثم يعيد محتواه الأصلي.'
 Add-Note firewall_reset undo 'Removes your own firewall rules and puts the Windows ones back. Some programs ask for permission again.' 'يحذف قواعدك الخاصة ويعيد قواعد ويندوز. ستطلب بعض البرامج الإذن من جديد.'
 Add-Note disable_telemetry undo 'Sets the lowest level of diagnostic data and turns its service off.' 'يضبط أقل مستوى من بيانات التشخيص ويوقف خدمتها.'
-Add-Note driver_smart_install point 'Looks for missing drivers on this PC, in a Drivers folder, at the maker and in Windows Update, and installs them. The screen may flicker.' 'يبحث عن التعريفات الناقصة في هذا الجهاز وفي مجلد Drivers ولدى الشركة المصنعة وفي Windows Update ثم يثبتها. قد تومض الشاشة.'
-Add-Note driver_oem_full point 'Installs the official update tool of the maker and lets it install its drivers. BIOS updates are a separate question.' 'يثبت أداة التحديث الرسمية من الشركة المصنعة لتثبت تعريفاتها. تحديثات BIOS لها سؤال منفصل.'
-Add-Note driver_vendor_tools app 'Shows the official tools for this PC and installs the one you pick.' 'يعرض الأدوات الرسمية المناسبة لهذا الجهاز ويثبت ما تختاره منها.'
+Add-Note driver_smart_install point 'Looks for missing drivers on this PC, in a Drivers folder, at the maker and in Windows Update, and installs them. The screen may flicker. New firmware stays even after a restore point.' 'يبحث عن التعريفات الناقصة في هذا الجهاز وفي مجلد Drivers ولدى الشركة المصنعة وفي Windows Update ثم يثبتها. قد تومض الشاشة. أما تحديث البرنامج الثابت (Firmware) فلا ترجعه نقطة الاستعادة.'
+Add-Note driver_oem_full point 'Installs the official update tool of the maker and lets it install its drivers. BIOS updates are a separate question, and a restore point does not undo them.' 'يثبت أداة التحديث الرسمية من الشركة المصنعة لتثبت تعريفاتها. تحديثات BIOS لها سؤال منفصل، ولا ترجعها نقطة الاستعادة.'
+Add-Note driver_vendor_tools app 'Shows the official tools for this PC and installs the one you pick. What that tool installs later, such as a BIOS update, may stay for good.' 'يعرض الأدوات الرسمية المناسبة لهذا الجهاز ويثبت ما تختاره منها. ما تثبته تلك الأداة بعد ذلك، مثل تحديث BIOS، قد لا يمكن الرجوع عنه.'
 Add-Note driver_from_folder point 'Installs the drivers from the folder you pick that match this PC. Use a folder you trust.' 'يثبت من المجلد الذي تختاره التعريفات المطابقة لهذا الجهاز. استخدم مجلدًا تثق به.'
-Add-Note driver_surface point 'Downloads the official Microsoft pack for this Surface and installs drivers and firmware. Keep the charger connected.' 'يحمّل الحزمة الرسمية من مايكروسوفت لجهاز Surface ويثبت التعريفات والبرامج الثابتة. أبقِ الشاحن موصولًا.'
-Add-Note driver_updater point 'Shows the drivers that Windows Update has for this PC and installs the ones you pick.' 'يعرض التعريفات المتاحة لهذا الجهاز في Windows Update ويثبت ما تختاره.'
+Add-Note driver_surface point 'Downloads the official Microsoft pack for this Surface and installs drivers and firmware. Keep the charger connected. A restore point brings back the drivers, not the firmware.' 'يحمّل الحزمة الرسمية من مايكروسوفت لجهاز Surface ويثبت التعريفات والبرامج الثابتة (Firmware). أبقِ الشاحن موصولًا. نقطة الاستعادة ترجع التعريفات فقط.'
+Add-Note driver_updater point 'Shows the drivers that Windows Update has for this PC and installs the ones you pick. A restore point does not undo firmware.' 'يعرض التعريفات المتاحة لهذا الجهاز في Windows Update ويثبت ما تختاره. نقطة الاستعادة لا ترجع البرامج الثابتة (Firmware).'
 Add-Note restore_drivers point 'Installs the drivers of an earlier backup that fit this PC.' 'يثبت من نسخة احتياطية سابقة التعريفات المناسبة لهذا الجهاز.'
 Add-Note drivers_uninstaller_wizard undo 'Removes the driver you pick. A copy is saved first. The part may stop working until it has a driver again.' 'يزيل التعريف الذي تختاره بعد حفظ نسخة منه. قد تتوقف القطعة عن العمل حتى يُثبت لها تعريف.'
 Add-Note browser_cache no 'Shows how big the cache of each browser is and asks before it is removed. An open browser has to be closed.' 'يعرض حجم كاش كل متصفح ويسألك قبل حذفه. يلزم إغلاق المتصفح المفتوح.'
 Add-Note pause_updates self 'Pauses Windows Update for 1 to 5 weeks, or resumes it.' 'يوقف تحديثات ويندوز من أسبوع إلى 5 أسابيع، أو يستأنفها.'
+Add-Note install_core_runtimes app 'Installs 13 free packages with Winget: the C++ runtimes, DirectX, .NET, WebView2 and Oracle Java, which has its own licence terms. It asks once more and shows the list.' 'يثبت 13 حزمة مجانية عبر Winget: مكتبات C++ و DirectX و .NET و WebView2 و Oracle Java التي لها شروط ترخيص خاصة. يعرض القائمة ويسألك مرة أخيرة.'
 Add-Note restore_apps_list app 'Installs every app of the backup list with Winget. It can take a while.' 'يثبت كل برامج القائمة المحفوظة عبر Winget. قد يستغرق بعض الوقت.'
 Add-Note apps_uninstaller_wizard no 'Removes the program you type. Its own settings may be removed too.' 'يزيل البرنامج الذي تكتبه، وقد تُحذف إعداداته معه.'
 Add-Note add_user self 'Creates a local account on this PC with the name and password you type.' 'ينشئ حسابًا محليًا على هذا الجهاز بالاسم وكلمة المرور اللذين تكتبهما.'
-Add-Note change_password no 'Sets a new password without the old one. The account loses its encrypted files and the passwords that Windows saved for it.' 'يضبط كلمة مرور جديدة دون القديمة. يفقد الحساب ملفاته المشفّرة وكلمات المرور التي حفظها ويندوز له.'
+Add-Note change_password no 'Sets a new password without the old one. For another account, this loses its encrypted files and the passwords that Windows saved for it. If you know the old password, change it in Settings instead.' 'يضبط كلمة مرور جديدة دون القديمة. يفقد الحساب بذلك ملفاته المشفّرة وكلمات المرور التي حفظها ويندوز له. إن كنت تعرف القديمة فغيّرها من الإعدادات.'
 Add-Note rename_user self 'Changes the name used to sign in. The folder in C:\Users keeps its name.' 'يغيّر الاسم المستخدم للدخول، ويبقى اسم المجلد في C:\Users كما هو.'
 Add-Note grant_admin self 'The account will be able to change everything on this PC.' 'سيتمكن الحساب من تغيير كل شيء في هذا الجهاز.'
 Add-Note revoke_admin self 'The account becomes a standard user. The last administrator is protected.' 'يصبح الحساب مستخدمًا عاديًا. لا يمكن تغيير آخر مسؤول في الجهاز.'
@@ -648,10 +679,10 @@ Add-Note delete_user no 'Deletes the account you pick. Its files stay in C:\User
 Add-Note tweak_sysmain undo 'Turns off the service that loads programs into memory ahead of time. On an SSD it rarely helps.' 'يوقف الخدمة التي تحمّل البرامج في الذاكرة مسبقًا. نادرًا ما يفيد مع الـ SSD.'
 Add-Note tweak_hibernation undo 'Turns off hibernation and Fast Startup and frees their space on the Windows drive.' 'يوقف الإسبات والتشغيل السريع ويوفر مساحتهما على قرص ويندوز.'
 Add-Note tweak_vbs undo 'Turns off a protection against harmful drivers. Do this only if a game or program needs it. A restart is needed.' 'يوقف حماية من التعريفات الضارة. لا تفعل ذلك إلا إذا احتاجته لعبة أو برنامج. يلزم إعادة التشغيل.'
-Add-Note tweak_all undo 'Turns on every tweak marked Safe. Memory integrity, hibernation, SysMain and Windows Update are not touched.' 'يفعّل كل التعديلات المعلّمة «آمن». لا يمس Memory Integrity ولا الإسبات ولا SysMain ولا تحديثات ويندوز.'
-Add-Note tweak_restore none 'Every tweak gets its earlier setting back. If that is not known, it gets the setting of a new Windows.' 'يعود لكل تعديل إعداده السابق. إن لم يكن معروفًا يأخذ إعداد ويندوز الجديد.'
+Add-Note tweak_all undo 'Turns on every tweak marked Safe. Memory integrity, hibernation, SysMain and Windows Update are not touched. It asks before it restarts Explorer.' 'يفعّل كل التعديلات المعلّمة «آمن». لا يمس Memory Integrity ولا الإسبات ولا SysMain ولا تحديثات ويندوز، ويسألك قبل إعادة تشغيل المستكشف.'
+Add-Note tweak_restore self 'Every tweak gets its earlier setting back. If that is not known, it gets the setting of a new Windows. You can turn each tweak on again here.' 'يعود لكل تعديل إعداده السابق. إن لم يكن معروفًا يأخذ إعداد ويندوز الجديد. يمكنك تفعيل أي تعديل من جديد من هنا.'
 Add-Note wo_win_activate no 'Installs the key you type and activates Windows online.' 'يثبت المفتاح الذي تكتبه ويفعّل ويندوز عبر الإنترنت.'
-Add-Note wo_win_convert no 'Changes the edition of Windows with your key. Going back needs a key of the earlier edition.' 'يغيّر إصدار ويندوز بمفتاحك. الرجوع يحتاج مفتاحًا للإصدار السابق.'
+Add-Note wo_win_convert no 'Changes the edition of Windows with your key, or with a public setup key from Microsoft. A setup key does not activate Windows: you still need a licence. Going back can need a new installation.' 'يغيّر إصدار ويندوز بمفتاحك أو بمفتاح تثبيت عام من مايكروسوفت. مفتاح التثبيت لا يفعّل ويندوز، فستظل بحاجة إلى ترخيص. وقد يحتاج الرجوع إلى تثبيت ويندوز من جديد.'
 Add-Note wo_win_remove_key no 'Removes the Windows key from this PC. Windows is not activated until you enter a key again, so write yours down first.' 'يزيل مفتاح ويندوز من هذا الجهاز. لن يكون ويندوز مفعّلًا حتى تُدخل مفتاحًا، فاكتب مفتاحك أولًا.'
 Add-Note wo_office_activate no 'Installs your Office volume key and activates Office.' 'يثبت مفتاح Volume الخاص بك ويفعّل أوفيس.'
 Add-Note wo_office_convert no 'Changes the licence type of Office with the official Microsoft tool. Office needs a matching key afterwards.' 'يغيّر نوع ترخيص أوفيس بأداة مايكروسوفت الرسمية. يحتاج أوفيس بعدها إلى مفتاح مناسب.'
@@ -1067,6 +1098,7 @@ function CatSub($c)  { if ($script:Lang -eq 'ar') { $c.arSub } else { $c.enSub }
       <!-- ============ Confirm dialog ============ -->
       <Grid x:Name="Overlay" Grid.ColumnSpan="2" Background="#CC050810" Visibility="Collapsed"
             KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.ControlTabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Cycle">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
         <Border Width="520" CornerRadius="18" Background="#151A2C" BorderBrush="#2A3150" BorderThickness="1" Padding="26"
                 HorizontalAlignment="Center" VerticalAlignment="Center">
           <StackPanel>
@@ -1103,6 +1135,7 @@ function CatSub($c)  { if ($script:Lang -eq 'ar') { $c.arSub } else { $c.enSub }
             </Grid>
           </StackPanel>
         </Border>
+        </ScrollViewer>
       </Grid>
     </Grid>
   </Border>
@@ -1238,7 +1271,11 @@ function New-ToolCard($tool) {
     [void]$g.Children.Add($desc)
 
     $btn.Content = $g
-    $btn.Add_Click({ Invoke-Tool $this.Tag })
+    if ($isSwitch) {
+        # Not "Click": a screen reader turns a switch without one
+        $btn.Add_Checked({ if (-not $script:ShowingState) { Invoke-Tool $this.Tag } })
+        $btn.Add_Unchecked({ if (-not $script:ShowingState) { Invoke-Tool $this.Tag } })
+    } else { $btn.Add_Click({ Invoke-Tool $this.Tag }) }
     if ($isSwitch) { $script:Switches[[string]$tool.Label].Card = $btn; Set-SwitchLook $tool.Label }
     return $btn
 }
@@ -1259,6 +1296,34 @@ function New-Wrap {
     $script:Wraps.Add($w)
     return $w
 }
+# A page is built again when new results arrive. The keyboard stays on the same control: found by its name,
+# or by its place when the name has changed.
+function Get-BodyControls {
+    $list = New-Object System.Collections.Generic.List[object]
+    $todo = New-Object System.Collections.Generic.Stack[object]
+    if ($ui.Body.Content) { $todo.Push($ui.Body.Content) }
+    while ($todo.Count -gt 0) {
+        $e = $todo.Pop()
+        if ($e -is [Windows.Controls.Primitives.ButtonBase]) { $list.Add($e); continue }
+        for ($i = [Windows.Media.VisualTreeHelper]::GetChildrenCount($e) - 1; $i -ge 0; $i--) { $todo.Push([Windows.Media.VisualTreeHelper]::GetChild($e, $i)) }
+    }
+    return $list.ToArray()
+}
+function Get-BodyFocus {
+    $e = [Windows.Input.FocusManager]::GetFocusedElement($window)
+    if ($e -isnot [Windows.Controls.Primitives.ButtonBase]) { return $null }
+    $at = [array]::IndexOf(@(Get-BodyControls), $e)
+    if ($at -lt 0) { return $null }
+    return [pscustomobject]@{ Name = [Windows.Automation.AutomationProperties]::GetName($e); At = $at }
+}
+function Restore-BodyFocus($focus) {
+    if (-not $focus) { return }
+    $all = @(Get-BodyControls | Where-Object { $_.IsEnabled })
+    if ($all.Count -eq 0) { return }
+    $hit = $all | Where-Object { $focus.Name -and [Windows.Automation.AutomationProperties]::GetName($_) -eq $focus.Name } | Select-Object -First 1
+    if (-not $hit) { $hit = $all[[Math]::Min($focus.At, $all.Count - 1)] }
+    [void]$hit.Focus()
+}
 function Reset-Body { $script:Wraps.Clear(); $script:Switches.Clear() }
 
 # ------------------------------------------------------------------
@@ -1272,27 +1337,28 @@ $WorkTimer = New-Object Windows.Threading.DispatcherTimer
 $WorkTimer.Interval = [TimeSpan]::FromMilliseconds(250)
 $WorkTimer.Add_Tick({ Step-Work })
 
-# $then gets what the script returned, and $state. $Changing keeps the window open until the change is written.
+# $then gets what the script returned, $state, and why it failed. $Changing keeps the window open until the change is written.
 function Start-Work([string]$code, [object[]]$arguments, [scriptblock]$then, $state = $null, [switch]$Changing) {
     $ps = [PowerShell]::Create()
     [void]$ps.AddScript($code)
     foreach ($a in $arguments) { [void]$ps.AddArgument($a) }
-    $script:Jobs.Add([pscustomobject]@{ PS = $ps; Async = $ps.BeginInvoke(); Then = $then; State = $state; Changing = [bool]$Changing })
+    $script:Jobs.Add([pscustomobject]@{ PS = $ps; Async = $ps.BeginInvoke(); Then = $then; State = $state; Changing = [bool]$Changing; Start = (Get-Date) })
     $WorkTimer.Start()
 }
 function Step-Work {
     foreach ($j in $script:Jobs.ToArray()) {
         if (-not $j.Async.IsCompleted) { continue }
         [void]$script:Jobs.Remove($j)
-        $out = @()
-        try { $out = @($j.PS.EndInvoke($j.Async)) } catch { Set-Status $_.Exception.GetBaseException().Message 'error' }
+        $out = @(); $why = ''
+        try { $out = @($j.PS.EndInvoke($j.Async)) } catch { $why = $_.Exception.GetBaseException().Message }
         $j.PS.Dispose()
-        & $j.Then $out $j.State
+        # One answer that cannot be shown must not stop the others
+        try { & $j.Then $out $j.State $why } catch { Set-Status $_.Exception.Message 'error' }
     }
     foreach ($r in $script:Runs.ToArray()) {
         if (-not $r.Process.HasExited) { continue }
         [void]$script:Runs.Remove($r)
-        Complete-Run $r
+        try { Complete-Run $r } catch { Set-Status $_.Exception.Message 'error' }
     }
     if ($script:Jobs.Count -eq 0 -and $script:Runs.Count -eq 0) { $WorkTimer.Stop() }
 }
@@ -1308,6 +1374,7 @@ $ResultLook = @{
     partly    = @{ Key = 'ResPartly';    Color = '#FBBF24' }
     seen      = @{ Key = 'ResSeen';      Color = '#7C9CFF' }
     closed    = @{ Key = 'ResClosed';    Color = '#A9B1CC' }
+    finished  = @{ Key = 'ResFinished';  Color = '#7C9CFF' }
 }
 function Set-Status([string]$text, [string]$kind = 'ok') {
     $ui.StatusText.Text = $text
@@ -1315,31 +1382,59 @@ function Set-Status([string]$text, [string]$kind = 'ok') {
     $color = $kind
     if ($kind -notlike '#*') { $color = @{ ok = '#34D399'; info = '#7C9CFF'; warn = '#FBBF24'; error = '#F87171' }[$kind] }
     $ui.StatusDot.Fill = Brush $color
+    # WPF does not tell a screen reader by itself. There is only a peer when one is listening.
+    $peer = [Windows.Automation.Peers.UIElementAutomationPeer]::FromElement($ui.StatusText)
+    if ($peer) { $peer.RaiseAutomationEvent([Windows.Automation.Peers.AutomationEvents]::LiveRegionChanged) }
+}
+
+# Runs a program of Windows by its full path. "Task Manager" and the like are typed in the catalog the way
+# people know them; settings pages and folders go to Explorer.
+$SystemDir = [Environment]::SystemDirectory
+$CmdPath = Join-Path $SystemDir 'cmd.exe'
+function Get-WindowsProgram([string]$command) {
+    if ($command -match '^(ms-[a-z-]+|shell):') { return [pscustomobject]@{ Link = $command } }
+    if ($command -eq '%temp%') { return [pscustomobject]@{ Link = [IO.Path]::GetTempPath() } }
+    $name, $rest = $command -split ' ', 2
+    foreach ($dir in $SystemDir, [Environment]::GetFolderPath('Windows')) {
+        foreach ($file in (Join-Path $dir $name), (Join-Path $dir ($name + '.exe'))) {
+            if (-not [IO.File]::Exists($file)) { continue }
+            if ($name -like '*.msc') { return [pscustomobject]@{ Link = ''; File = (Join-Path $SystemDir 'mmc.exe'); Arguments = '"' + $file + '"' } }
+            if ($name -like '*.cpl') { return [pscustomobject]@{ Link = ''; File = (Join-Path $SystemDir 'control.exe'); Arguments = '"' + $file + '"' } }
+            return [pscustomobject]@{ Link = ''; File = $file; Arguments = [string]$rest }
+        }
+    }
+    return $null
 }
 
 # The tests replace this function, so that no tool can start
 function Start-ToolProcess([string]$file, [string]$arguments, [string]$style = 'Normal') {
-    return (Start-Process -FilePath $file -ArgumentList $arguments -WorkingDirectory $AppRoot -WindowStyle $style -PassThru)
+    $with = @{ FilePath = $file; WorkingDirectory = $AppRoot; WindowStyle = $style; PassThru = $true }
+    if ($arguments) { $with.ArgumentList = $arguments }
+    return (Start-Process @with)
 }
 # $next is started when this tool ended well: "Restore point first" uses it
 function Start-Tool($tool, [switch]$Confirmed, $Next = $null) {
     if ($Preview) { Set-Status (T 'PreviewOnly') 'info'; return }
     try {
         if ($tool.Kind -eq 'open') {
-            [void](Start-ToolProcess $env:ComSpec ('/c start "" ' + $tool.Cmd) 'Hidden')
+            $program = Get-WindowsProgram $tool.Cmd
+            if (-not $program) { Set-Status ((T 'NotInWindows') -f (Get-ShownName $tool)) 'warn'; return }
+            if ($program.Link) { Open-WrtpLink $program.Link } else { [void](Start-ToolProcess $program.File $program.Arguments) }
             Set-Status ((T 'Opened') -f (Get-ShownName $tool)) 'info'
             return
         }
         if ($tool.Kind -eq 'test') {
             $page = Join-Path $AppRoot 'WinRTP-LaptopTest.ps1'
             if (-not (Test-Path -LiteralPath $page)) { Set-Status (T 'Missing') 'error'; return }
-            [void](Start-ToolProcess 'powershell.exe' ('-NoProfile -STA -ExecutionPolicy Bypass -File "' + $page + '" -Lang ' + $script:Lang + ' -Page ' + $tool.Cmd) 'Hidden')
+            [void](Start-ToolProcess ($PSHOME + '\powershell.exe') ('-NoProfile -STA -ExecutionPolicy Bypass -File "' + $page + '" -Lang ' + $script:Lang + ' -Page ' + $tool.Cmd) 'Hidden')
             Set-Status ((T 'Opened') -f (Get-ShownName $tool)) 'info'
             return
         }
         if (-not (Test-Path -LiteralPath $BatPath)) { Set-Status (T 'Missing') 'error'; return }
         # The same repair twice at once would get in its own way
-        if (@($script:Runs | Where-Object { $_.Tool.Label -eq $tool.Label -and $_.Tool.Arg -eq $tool.Arg }).Count -gt 0) {
+        $same = $script:Runs | Where-Object { $_.Tool.Label -eq $tool.Label -and $_.Tool.Arg -eq $tool.Arg } | Select-Object -First 1
+        if ($same) {
+            if ($Next) { $same.Next += @($Next); Set-Status ((T 'PointWaits') -f (Get-ShownName $Next)) 'info'; return }
             Set-Status ((T 'AlreadyRuns') -f (Get-ShownName $tool)) 'warn'
             return
         }
@@ -1347,9 +1442,12 @@ function Start-Tool($tool, [switch]$Confirmed, $Next = $null) {
         if ($tool.Arg) { $line += ' ' + $tool.Arg }
         # The person has answered here already, so the console does not ask the same question again
         if ($Confirmed) { $env:WINRTP_CONFIRMED = '1' }
-        try { $p = Start-ToolProcess $env:ComSpec ($line + '"') } finally { $env:WINRTP_CONFIRMED = $null }
+        # The tool writes its result to a file before "Press any key", so it is known even when the console is closed there
+        $id = [guid]::NewGuid().ToString('N')
+        $env:WINRTP_RESULT = $id
+        try { $p = Start-ToolProcess $CmdPath ($line + '"') } finally { $env:WINRTP_CONFIRMED = $null; $env:WINRTP_RESULT = $null }
         [void]$p.Handle    # without this Windows forgets the exit code
-        $script:Runs.Add([pscustomobject]@{ Tool = $tool; Process = $p; Start = (Get-Date); Next = $Next })
+        $script:Runs.Add([pscustomobject]@{ Tool = $tool; Process = $p; Start = (Get-Date); Result = (Join-Path (Get-WrtpPath 'Temp') ('result_' + $id + '.txt')); Next = @($Next | Where-Object { $_ }) })
         $WorkTimer.Start()
         Set-Status ((T 'Started') -f (Get-ShownName $tool)) 'info'
     } catch {
@@ -1359,13 +1457,24 @@ function Start-Tool($tool, [switch]$Confirmed, $Next = $null) {
 function Add-Activity([string]$label, [string]$en, [string]$ar, [string]$result, [int]$seconds) {
     try { Add-WrtpHistory $label $en $ar $result $seconds } catch { Set-Status $_.Exception.Message 'error' }
 }
+function Get-RunCode($run) {
+    $code = $run.Process.ExitCode
+    if ([IO.File]::Exists($run.Result)) {
+        $n = 0
+        if ([int]::TryParse([IO.File]::ReadAllText($run.Result).Trim(), [ref]$n)) { $code = $n }
+        try { [IO.File]::Delete($run.Result) } catch { }    # the next cleanup takes it
+    }
+    return $code
+}
 function Complete-Run($run) {
-    $result = Get-WrtpResult $run.Process.ExitCode
+    $result = Get-WrtpResult (Get-RunCode $run)
     Add-Activity $run.Tool.Label $run.Tool.En $run.Tool.Ar $result ([int]((Get-Date) - $run.Start).TotalSeconds)
     $look = $ResultLook[$result]
     Set-Status ((T 'ResultLine') -f (Get-ShownName $run.Tool), (T $look.Key)) $look.Color
-    if ($run.Next) {
-        if ($result -eq 'done') { Start-Tool $run.Next -Confirmed } else { Set-Status ((T 'PointFailed') -f (Get-ShownName $run.Next)) 'error' }
+    foreach ($next in $run.Next) {
+        if ($result -ne 'done') { Set-Status ((T 'PointFailed') -f (Get-ShownName $next)) 'error' }
+        elseif (Test-Switch $next) { Start-Change 'on' $next }
+        else { Start-Tool $next -Confirmed }
     }
     if ($run.Tool.Label -like 'tweak_*' -or $run.Tool.Label -eq 'ultimate_perf' -or $run.Tool.Label -eq 'restore_balanced') { Update-TweakState }
     Update-ActivityPage
@@ -1375,6 +1484,7 @@ function Complete-Run($run) {
 # Question before a Caution or Risky tool
 # ------------------------------------------------------------------
 $script:PendingTool = $null
+$script:PendingAction = $null
 $script:FocusBack = $null
 $UndoLook = @{
     undo  = @{ Key = 'UndoKept';  Glyph = 0xE7A7; Color = '#34D399'; Point = $true }
@@ -1388,24 +1498,29 @@ function Show-Confirm($tool) {
     $note = $ToolNotes[$tool.Label]
     $undo = $UndoLook[$note.Undo]
     $script:PendingTool = $tool
-    $script:FocusBack = [Windows.Input.Keyboard]::FocusedElement
-    $ui.DlgTitle.Text = T 'ConfirmTitle'
-    $ui.DlgTool.Text = Get-ShownName $tool
-    if ($script:Lang -eq 'ar') { $ui.DlgDesc.Text = $note.Ar } else { $ui.DlgDesc.Text = $note.En }
-    $ui.DlgMsg.Text = T $undo.Key
-    $ui.DlgMsgGlyph.Text = [string][char]$undo.Glyph
-    $ui.DlgMsgGlyph.Foreground = Brush $undo.Color
-    $color = $LevelColors[$tool.Level]
+    $script:PendingAction = $null
+    $text = $note.En; if ($script:Lang -eq 'ar') { $text = $note.Ar }
+    # A restore point holds settings and drivers. For the other tools it would be a false comfort.
+    Show-Question (T 'ConfirmTitle') (Get-ShownName $tool) $text (T $undo.Key) $undo.Glyph $undo.Color $tool.Level (T 'Yes') $undo.Point
+}
+function Show-Question([string]$title, [string]$about, [string]$text, [string]$hint, [int]$glyph, [string]$hintColor, [int]$level, [string]$yes, [bool]$point) {
+    if ($ui.Overlay.Visibility -ne 'Visible') { $script:FocusBack = [Windows.Input.Keyboard]::FocusedElement }
+    $ui.DlgTitle.Text = $title
+    $ui.DlgTool.Text = $about
+    $ui.DlgDesc.Text = $text
+    $ui.DlgMsg.Text = $hint
+    $ui.DlgMsgGlyph.Text = [string][char]$glyph
+    $ui.DlgMsgGlyph.Foreground = Brush $hintColor
+    $color = $LevelColors[$level]
     $ui.DlgChip.Background = Brush (Alpha $color '33')
     $ui.DlgGlyph.Foreground = Brush $color
-    $ui.DlgYes.Background = Brush @('#4F6BE8', '#A84E0B', '#C93B3B')[$tool.Level]
+    $ui.DlgYes.Background = Brush @('#4F6BE8', '#A84E0B', '#C93B3B')[$level]
     $ui.DlgRestoreText.Text = T 'RestoreFirst'
     $ui.DlgNoText.Text = T 'No'
-    $ui.DlgYesText.Text = T 'Yes'
-    # A restore point holds settings and drivers. For the other tools it would be a false comfort.
-    if ($undo.Point) { $ui.DlgRestore.Visibility = 'Visible' } else { $ui.DlgRestore.Visibility = 'Collapsed' }
+    $ui.DlgYesText.Text = $yes
+    if ($point) { $ui.DlgRestore.Visibility = 'Visible' } else { $ui.DlgRestore.Visibility = 'Collapsed' }
     [Windows.Automation.AutomationProperties]::SetName($ui.DlgNo, (T 'No'))
-    [Windows.Automation.AutomationProperties]::SetName($ui.DlgYes, (T 'Yes'))
+    [Windows.Automation.AutomationProperties]::SetName($ui.DlgYes, $yes)
     [Windows.Automation.AutomationProperties]::SetName($ui.DlgRestore, (T 'RestoreFirst'))
     [Windows.Automation.AutomationProperties]::SetHelpText($ui.DlgNo, ($ui.DlgTool.Text + '. ' + $ui.DlgDesc.Text + ' ' + $ui.DlgMsg.Text))
     $ui.Overlay.Visibility = 'Visible'
@@ -1421,9 +1536,10 @@ function Invoke-Tool($tool) {
 }
 # The answer to the question
 function Resolve-Confirm([switch]$PointFirst) {
-    $tool = $script:PendingTool
-    $script:PendingTool = $null
+    $tool = $script:PendingTool; $action = $script:PendingAction
+    $script:PendingTool = $null; $script:PendingAction = $null
     Hide-Confirm
+    if ($action) { & $action; return }
     if (-not $tool) { return }
     if ($PointFirst) { Start-Tool $RestoreTool -Next $tool; return }
     if (Test-Switch $tool) { Start-Change 'on' $tool; return }
@@ -1446,20 +1562,29 @@ switch ($what) {
     'undo' { $e = Get-WrtpChange $id; if ($e) { Undo-WrtpChange $e } }
 }
 '@
-$script:TweakOn = @{}      # label -> $true or $false. Missing while it is not known.
+$script:TweakOn = @{}      # label -> $true, $false, or $null when it could not be read. Missing while it is being read.
 $script:TweakBusy = @{}
+$script:ShowingState = $false
 $script:Switches = @{}     # label -> the parts of its card on this page
 
 function Start-CoreWork([string]$what, [string]$id, [scriptblock]$then, $state = $null, [switch]$Changing) {
     Start-Work $CoreCall @($CorePath, $script:WrtpHome, $script:WrtpRegRoot, $what, $id) $then $state -Changing:$Changing
 }
 function Test-Switch($tool) { return ($tool.Cat -eq 'tweaks' -and $WrtpTweaks.Contains([string]$tool.Label)) }
+$script:TweakRead = 0
+$script:TweakDone = @{}    # changed, and busy until the new state is read
 function Update-TweakState {
+    $script:TweakRead++
     Start-CoreWork 'read' '' {
-        param($out)
-        if ($out.Count -gt 0) { foreach ($k in @($out[0].Keys)) { $script:TweakOn[$k] = $out[0][$k] } }
+        param($out, $number, $why)
+        # An answer that was asked for before a later change would show the old state
+        if ($number -ne $script:TweakRead) { return }
+        foreach ($k in $WrtpTweaks.Keys) { if ($out.Count -gt 0) { $script:TweakOn[$k] = $out[0][$k] } else { $script:TweakOn[$k] = $null } }
+        foreach ($k in @($script:TweakDone.Keys)) { $script:TweakBusy.Remove($k) }
+        $script:TweakDone.Clear()
         foreach ($k in @($script:Switches.Keys)) { Set-SwitchLook $k }
-    }
+        if ($why) { Set-Status $why 'error' }
+    } $script:TweakRead
 }
 function New-Switch([string]$label) {
     $sp = New-Object Windows.Controls.StackPanel
@@ -1493,14 +1618,21 @@ function Set-SwitchLook([string]$label) {
         $s.Knob.Fill = Brush '#A9B1CC'; $s.Knob.HorizontalAlignment = 'Left'
         $s.Text.Text = T 'SwitchOff'; $s.Text.Foreground = Brush '#A9B1CC'
     }
-    if ($null -eq $on -or $script:TweakBusy[$label]) { $s.Text.Text = '...' }
-    $s.Card.IsChecked = [bool]$on
+    if ($script:TweakBusy[$label] -or -not $script:TweakOn.ContainsKey($label)) { $s.Text.Text = '...' }
+    elseif ($null -eq $on) { $s.Text.Text = T 'SwitchUnknown' }
+    $script:ShowingState = $true
+    try { $s.Card.IsChecked = [bool]$on } finally { $script:ShowingState = $false }
 }
 function Switch-Tweak($tool) {
     $label = [string]$tool.Label
     Set-SwitchLook $label    # a click moves the check mark of the control by itself: show the real state until it changed
     if ($script:TweakBusy[$label]) { return }
     if ($Preview) { Set-Status (T 'PreviewOnly') 'info'; return }
+    # On or off is not known, so neither is what a click would do
+    if ($null -eq $script:TweakOn[$label]) {
+        if ($script:TweakOn.ContainsKey($label)) { Set-Status ((T 'TweakUnknown') -f (Get-ShownName $tool)) 'warn'; $script:TweakOn.Remove($label); Set-SwitchLook $label; Update-TweakState }
+        return
+    }
     if ($script:TweakOn[$label]) { Start-Change 'off' $tool }
     elseif ($tool.Level -ge 1) { Show-Confirm $tool }
     else { Start-Change 'on' $tool }
@@ -1518,15 +1650,21 @@ function Start-Change([string]$way, $tool) {
     $script:TweakBusy[$label] = $true
     Set-SwitchLook $label
     Start-CoreWork $way $label {
-        param($out, $s)
+        param($out, $s, $why)
         $label = [string]$s.Tool.Label
-        $script:TweakBusy.Remove($label)
+        $script:TweakDone[$label] = $true
         $r = $out | Select-Object -Last 1
+        if ($r -and $r.State -eq 'already') {
+            $key = 'AlreadyOff'; if ($s.Way -eq 'on') { $key = 'AlreadyOn' }
+            Set-Status ((T $key) -f (Get-ShownName $s.Tool)) 'info'
+            Update-TweakState
+            return
+        }
         $key = 'TurnedOff'; if ($s.Way -eq 'on') { $key = 'TurnedOn' }
         $result = 'done'; $kind = 'ok'
         if (-not $r -or $r.State -eq 'failed') { $result = 'failed'; $kind = 'error' } elseif ($r.State -eq 'partly') { $result = 'partly'; $kind = 'warn' }
         if ($result -eq 'failed') {
-            $why = ''; if ($r) { $why = @($r.Messages) -join ' ' }
+            if ($r) { $why = @($r.Messages) -join ' ' }
             Set-Status ((T 'TweakFailed') -f (Get-ShownName $s.Tool), $why) $kind
         } else { Set-Status (((T $key) -f (Get-ShownName $s.Tool)) + '.  ' + (Get-AfterText $r.After)).Trim() $kind }
         Add-Activity $label ($Str.en[$key] -f $s.Tool.En) ($Str.ar[$key] -f $s.Tool.Ar) $result 0
@@ -1557,12 +1695,12 @@ function Start-Undo($entry) {
     Set-Status ((T 'PutBackName') -f (Get-ChangeName $entry)) 'info'
     Update-ActivityPage
     Start-CoreWork 'undo' ([string]$entry.Id) {
-        param($out, $entry)
+        param($out, $entry, $why)
         $script:UndoBusy.Clear()
         $r = $out | Select-Object -Last 1
         $name = Get-ChangeName $entry
         $result = 'done'
-        if (-not $r) { $result = 'failed'; Set-Status ((T 'TweakFailed') -f $name, '') 'error' }
+        if (-not $r) { $result = 'failed'; Set-Status ((T 'TweakFailed') -f $name, $why) 'error' }
         elseif ($r.Blocked) {
             $newer = $r.Blocked
             Set-Status ((T 'PutBackNewer') -f (Get-ChangeName $newer)) 'warn'
@@ -1590,44 +1728,58 @@ function Start-Undo($entry) {
 function Start-OldTaskRepair {
     if ($Preview) { return }
     $code = 'param($file) $ErrorActionPreference = "Stop"; . $file; Repair-WrtpOldRamTask'
-    Start-Work $code @((Join-Path $AppRoot 'WinRTP-System.ps1')) { param($out) }
+    Start-Work $code @((Join-Path $AppRoot 'WinRTP-System.ps1')) { param($out, $state, $why) if ($why) { Set-Status $why 'warn' } }
 }
 
 # ------------------------------------------------------------------
-# System info (loaded once after the window is shown)
+# System info (read in the background, and again when Home is shown a minute later)
 # ------------------------------------------------------------------
+$script:SysTime = [datetime]::MinValue
+$script:SysBusy = $false
 $script:Sys = $null
 function Format-Size([double]$bytes) {
     if ($bytes -ge 1TB) { return ('{0:N1} TB' -f ($bytes / 1TB)) }
     if ($bytes -ge 1GB) { return ('{0:N1} GB' -f ($bytes / 1GB)) }
     return ('{0:N0} MB' -f ($bytes / 1MB))
 }
-function Get-SysInfo {
-    $info = @{}
-    try {
-        $os = Get-CimInstance Win32_OperatingSystem
-        $cs = Get-CimInstance Win32_ComputerSystem
-        $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
-        $gpu = Get-CimInstance Win32_VideoController | Where-Object { $_.Name -notmatch 'Basic Display|Remote' } | Select-Object -First 1
-        $disk = Get-CimInstance Win32_LogicalDisk -Filter ("DeviceID='" + $env:SystemDrive + "'")
-        $cv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue
-
-        $osName = ($os.Caption -replace '^Microsoft\s+', '')
-        $ver = ''
-        if ($cv.DisplayVersion) { $ver = $cv.DisplayVersion }
-        $info.OS = $osName
-        $info.OSSub = (('{0}  ·  Build {1}' -f $ver, $os.BuildNumber).Trim(' ', '·'))
-        $info.CPU = (($cpu.Name -replace '\(R\)|\(TM\)|CPU|\s+@.*$', '') -replace '\s+', ' ').Trim()
-        $info.Cores = $cpu.NumberOfCores; $info.Threads = $cpu.NumberOfLogicalProcessors
-        $total = [double]$cs.TotalPhysicalMemory
-        $free = [double]$os.FreePhysicalMemory * 1KB
-        $info.RAMTotal = $total; $info.RAMUsed = $total - $free
-        $info.DiskTotal = [double]$disk.Size; $info.DiskFree = [double]$disk.FreeSpace
-        $info.Boot = $os.LastBootUpTime
-        if ($gpu) { $info.GPU = $gpu.Name } else { $info.GPU = '-' }
-        $info.Host = $env:COMPUTERNAME
-    } catch { }
-    return $info
+$SysInfoText = @'
+$ErrorActionPreference = 'Stop'
+$info = @{}
+# Each part by itself: one that Windows cannot answer must not hide the others
+function Read-Part([scriptblock]$read) { try { . $read } catch { } }
+Read-Part {
+    $os = Get-CimInstance Win32_OperatingSystem
+    $cv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+    $info.OS = ($os.Caption -replace '^Microsoft\s+', '')
+    $info.OSSub = (('{0}  ·  Build {1}' -f [string]$cv.DisplayVersion, $os.BuildNumber).Trim(' ', '·'))
+    $info.Boot = $os.LastBootUpTime
+    $total = [double]$os.TotalVisibleMemorySize * 1KB
+    if ($total -gt 0) { $info.RAMTotal = $total; $info.RAMUsed = $total - [double]$os.FreePhysicalMemory * 1KB }
+}
+Read-Part {
+    $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+    $info.CPU = (($cpu.Name -replace '\(R\)|\(TM\)|CPU|\s+@.*$', '') -replace '\s+', ' ').Trim()
+    $info.Cores = $cpu.NumberOfCores; $info.Threads = $cpu.NumberOfLogicalProcessors
+}
+Read-Part { $info.GPU = (Get-CimInstance Win32_VideoController | Where-Object { $_.Name -notmatch 'Basic Display|Remote' } | Select-Object -First 1).Name }
+Read-Part {
+    $disk = Get-CimInstance Win32_LogicalDisk -Filter ("DeviceID='" + [Environment]::SystemDirectory.Substring(0, 2) + "'")
+    if ($disk.Size -gt 0) { $info.DiskTotal = [double]$disk.Size; $info.DiskFree = [double]$disk.FreeSpace }
+}
+$info.Host = [Environment]::MachineName
+$info
+'@
+function Start-SysScan {
+    if ($script:SysBusy) { return }
+    $script:SysBusy = $true
+    Start-Work $SysInfoText @() {
+        param($out)
+        $script:SysBusy = $false
+        $script:SysTime = Get-Date
+        $script:Sys = @{}
+        if ($out.Count -gt 0) { $script:Sys = $out[0] }
+        if ($script:CurrentPage -eq 'home' -and $ui.SearchBox.Text.Length -eq 0) { Show-Home -KeepScroll }
+    }
 }
 
 function New-StatTile([int]$glyph, [string]$color, [string]$label, [string]$value, [string]$sub, $percent = $null) {
@@ -1701,7 +1853,7 @@ function Sz([double]$b) {
     return ('{0:N0} KB' -f ($b / 1KB))
 }
 function Cl($s) { if ($null -eq $s) { return '' }; return ((([string]$s) -replace '\s+', ' ').Trim()) }
-function Dt($d) { if ($d -is [datetime]) { return $d.ToString('yyyy-MM-dd') }; return '' }
+function Dt($d) { if ($d -is [datetime]) { return $d.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture) }; return '' }
 function New-Sec([string]$id) {
     $s = [pscustomobject]@{ Id = $id; Groups = (New-Object System.Collections.Generic.List[object]) }
     $secs.Add($s); return $s
@@ -1959,7 +2111,7 @@ if ($null -ne $cv.UBR) { $build += '.' + $cv.UBR }
 Add-It $g 'Build' $build
 Add-It $g 'Arch' $os.OSArchitecture
 Add-It $g 'InstallDate' (Dt $os.InstallDate)
-if ($os.LastBootUpTime) { Add-It $g 'LastBoot' ($os.LastBootUpTime.ToString('yyyy-MM-dd HH:mm')) }
+if ($os.LastBootUpTime) { Add-It $g 'LastBoot' ($os.LastBootUpTime.ToString('yyyy-MM-dd HH:mm', [Globalization.CultureInfo]::InvariantCulture)) }
 $lic = Get-CimInstance SoftwareLicensingProduct -Filter "ApplicationID='55c92734-d682-4d71-983e-d6ec3f16059f' AND PartialProductKey IS NOT NULL" | Select-Object -First 1
 if ($lic) { if ([int]$lic.LicenseStatus -eq 1) { Add-It $g 'Activation' '@activated' } else { Add-It $g 'Activation' '@notactivated' } }
 Add-It $g 'ComputerName' $env:COMPUTERNAME
@@ -2220,7 +2372,7 @@ function Start-SpecScan {
             $script:SpecPS = $null; $script:SpecAsync = $null
             $script:Specs = $res
             $script:SpecBusy = $false
-            if ($script:CurrentPage -eq 'home' -and $ui.SearchBox.Text.Length -eq 0) { Show-Home -KeepScroll }
+            try { if ($script:CurrentPage -eq 'home' -and $ui.SearchBox.Text.Length -eq 0) { Show-Home -KeepScroll } } catch { Set-Status $_.Exception.Message 'error' }
         })
     }
     $script:SpecTimer.Start()
@@ -2230,7 +2382,7 @@ function Get-SpecReport {
     $nl = "`r`n"
     $sb = New-Object Text.StringBuilder
     [void]$sb.Append('Windows Repair Tool Pro  -  ' + (T 'SpecTitle') + $nl)
-    [void]$sb.Append($env:COMPUTERNAME + '  -  ' + (Get-Date).ToString('yyyy-MM-dd HH:mm') + $nl)
+    [void]$sb.Append($env:COMPUTERNAME + '  -  ' + (Format-WrtpDate (Get-Date)) + $nl)
     [void]$sb.Append($CreatedBy + $nl)
     foreach ($sec in @($script:Specs)) {
         [void]$sb.Append($nl + '==== ' + (Get-SpecTitle $sec.Id) + ' ====' + $nl)
@@ -2253,11 +2405,10 @@ function Copy-SpecReport {
 function Save-SpecReport {
     if (-not $script:Specs) { return }
     try {
-        $dir = [Environment]::GetFolderPath('Desktop')
-        if (-not $dir -or -not (Test-Path -LiteralPath $dir)) { $dir = $env:USERPROFILE }
+        $dir = Get-WrtpDesktop
         $path = Join-Path $dir ('WinRTP-Specs-' + $env:COMPUTERNAME + '.txt')
         [IO.File]::WriteAllText($path, (Get-SpecReport), (New-Object Text.UTF8Encoding($true)))
-        Start-Process -FilePath 'explorer.exe' -ArgumentList ('/select,"' + $path + '"')
+        Start-Process -FilePath (Join-Path ([Environment]::GetFolderPath('Windows')) 'explorer.exe') -ArgumentList ('/select,"' + $path + '"')
         Set-Status ((T 'Saved') -f $path) 'ok'
     } catch { Set-Status $_.Exception.Message 'error' }
 }
@@ -2377,7 +2528,7 @@ function New-SpecSection {
     $btns = New-Object Windows.Controls.StackPanel
     $btns.Orientation = 'Horizontal'
     $btns.VerticalAlignment = 'Center'
-    [void]$btns.Children.Add((New-PillButton 0xE72C (T 'Refresh') { $script:Specs = $null; Show-Home -KeepScroll; Start-SpecScan } (-not $script:SpecBusy)))
+    [void]$btns.Children.Add((New-PillButton 0xE72C (T 'Refresh') { $script:Specs = $null; Show-Home -KeepScroll; Start-SpecScan; Start-SysScan } (-not $script:SpecBusy)))
     [void]$btns.Children.Add((New-PillButton 0xE8C8 (T 'Copy') { Copy-SpecReport } $ready))
     [void]$btns.Children.Add((New-PillButton 0xE74E (T 'Save') { Save-SpecReport } $ready))
     [Windows.Controls.DockPanel]::SetDock($btns, 'Right')
@@ -2565,7 +2716,7 @@ function Start-DriverScan {
             $script:DrvPS = $null; $script:DrvAsync = $null
             if ($res.Count -gt 0) { $script:Drv = $res[0] } else { $script:Drv = [pscustomobject]@{ Ok = $false } }
             $script:DrvBusy = $false
-            if ($script:CurrentPage -eq 'drivers' -and $ui.SearchBox.Text.Length -eq 0) { Show-Category 'drivers' -KeepScroll }
+            try { if ($script:CurrentPage -eq 'drivers' -and $ui.SearchBox.Text.Length -eq 0) { Show-Category 'drivers' -KeepScroll } } catch { Set-Status $_.Exception.Message 'error' }
         })
     }
     $script:DrvTimer.Start()
@@ -2651,10 +2802,9 @@ function New-AppChip($a) {
     $chip.Content = $sp
     [Windows.Automation.AutomationProperties]::SetName($chip, $name)
     $chip.IsChecked = $script:AppSel.ContainsKey($a.Id)
-    $chip.Add_Click({
-        if ($this.IsChecked) { $script:AppSel[[string]$this.Tag] = $true } else { $script:AppSel.Remove([string]$this.Tag) }
-        Update-AppCount
-    })
+    # Not "Click": a screen reader picks a program without one
+    $chip.Add_Checked({ $script:AppSel[[string]$this.Tag] = $true; Update-AppCount })
+    $chip.Add_Unchecked({ $script:AppSel.Remove([string]$this.Tag); Update-AppCount })
     $script:AppChips[$a.Id] = $chip
     return $chip
 }
@@ -2916,6 +3066,7 @@ function Set-Header([string]$title, [string]$sub) {
 
 function Show-Home([switch]$KeepScroll) {
     $offset = $ui.Body.VerticalOffset
+    $focus = Get-BodyFocus
     Reset-Body
     $user = $env:USERNAME
     Set-Header ((T 'HomeTitle') -f $user) (T 'HomeSub')
@@ -2970,21 +3121,29 @@ function Show-Home([switch]$KeepScroll) {
     $grid = New-Object Windows.Controls.Primitives.UniformGrid
     $grid.Columns = 3
     $s = $script:Sys
-    if ($null -eq $s -or $s.Count -eq 0) {
+    if (((Get-Date) - $script:SysTime).TotalSeconds -gt 60 -and $window.IsLoaded) { Start-SysScan }
+    if ($null -eq $s) {
         $l = T 'Loading'
         foreach ($k in @(@(0xE7F8,'#7C9CFF','OS'), @(0xE950,'#A78BFA','CPU'), @(0xE964,'#22D3EE','RAM'), @(0xEDA2,'#38BDF8','Disk'), @(0xE7F4,'#F472B6','GPU'), @(0xE916,'#34D399','Uptime'))) {
             [void]$grid.Children.Add((New-StatTile $k[0] $k[1] (T $k[2]) $l ''))
         }
     } else {
-        $ramPct = 0; if ($s.RAMTotal -gt 0) { $ramPct = 100 * $s.RAMUsed / $s.RAMTotal }
-        $diskPct = 0; if ($s.DiskTotal -gt 0) { $diskPct = 100 * ($s.DiskTotal - $s.DiskFree) / $s.DiskTotal }
-        $up = (Get-Date) - $s.Boot
-        [void]$grid.Children.Add((New-StatTile 0xE7F8 '#7C9CFF' (T 'OS') $s.OS $s.OSSub))
-        [void]$grid.Children.Add((New-StatTile 0xE950 '#A78BFA' (T 'CPU') $s.CPU ((T 'CoresFmt') -f $s.Cores, $s.Threads)))
-        [void]$grid.Children.Add((New-StatTile 0xE964 '#22D3EE' (T 'RAM') ('{0:N0}%' -f $ramPct) ((T 'UsedOf') -f (Format-Size $s.RAMUsed), (Format-Size $s.RAMTotal)) $ramPct))
-        [void]$grid.Children.Add((New-StatTile 0xEDA2 '#38BDF8' ((T 'Disk') + ' ' + $env:SystemDrive) ('{0:N0}%' -f $diskPct) ((T 'FreeOf') -f (Format-Size $s.DiskFree), (Format-Size $s.DiskTotal)) $diskPct))
-        [void]$grid.Children.Add((New-StatTile 0xE7F4 '#F472B6' (T 'GPU') $s.GPU $s.Host))
-        [void]$grid.Children.Add((New-StatTile 0xE916 '#34D399' (T 'Uptime') ((T 'UptimeFmt') -f $up.Days, $up.Hours, $up.Minutes) ''))
+        $no = T 'NotAvailable'
+        [void]$grid.Children.Add((New-StatTile 0xE7F8 '#7C9CFF' (T 'OS') $(if ($s.OS) { $s.OS } else { $no }) $s.OSSub))
+        [void]$grid.Children.Add((New-StatTile 0xE950 '#A78BFA' (T 'CPU') $(if ($s.CPU) { $s.CPU } else { $no }) $(if ($s.CPU) { (T 'CoresFmt') -f $s.Cores, $s.Threads })))
+        if ($s.RAMTotal) {
+            $ramPct = 100 * $s.RAMUsed / $s.RAMTotal
+            [void]$grid.Children.Add((New-StatTile 0xE964 '#22D3EE' (T 'RAM') ('{0:N0}%' -f $ramPct) ((T 'UsedOf') -f (Format-Size $s.RAMUsed), (Format-Size $s.RAMTotal)) $ramPct))
+        } else { [void]$grid.Children.Add((New-StatTile 0xE964 '#22D3EE' (T 'RAM') $no '')) }
+        $drive = (T 'Disk') + ' ' + $SystemDir.Substring(0, 2)
+        if ($s.DiskTotal) {
+            $diskPct = 100 * ($s.DiskTotal - $s.DiskFree) / $s.DiskTotal
+            [void]$grid.Children.Add((New-StatTile 0xEDA2 '#38BDF8' $drive ('{0:N0}%' -f $diskPct) ((T 'FreeOf') -f (Format-Size $s.DiskFree), (Format-Size $s.DiskTotal)) $diskPct))
+        } else { [void]$grid.Children.Add((New-StatTile 0xEDA2 '#38BDF8' $drive $no '')) }
+        [void]$grid.Children.Add((New-StatTile 0xE7F4 '#F472B6' (T 'GPU') $(if ($s.GPU) { $s.GPU } else { $no }) $s.Host))
+        $upText = $no
+        if ($s.Boot) { $up = (Get-Date) - $s.Boot; $upText = (T 'UptimeFmt') -f $up.Days, $up.Hours, $up.Minutes }
+        [void]$grid.Children.Add((New-StatTile 0xE916 '#34D399' (T 'Uptime') $upText ''))
     }
     [void]$root.Children.Add($grid)
 
@@ -3034,11 +3193,12 @@ function Show-Home([switch]$KeepScroll) {
     [void]$root.Children.Add($cw)
 
     $ui.Body.Content = $root
-    if ($KeepScroll) { $ui.Body.UpdateLayout(); $ui.Body.ScrollToVerticalOffset($offset) } else { $ui.Body.ScrollToTop() }
+    if ($KeepScroll) { $ui.Body.UpdateLayout(); $ui.Body.ScrollToVerticalOffset($offset); Restore-BodyFocus $focus } else { $ui.Body.ScrollToTop() }
 }
 
 function Show-Category([string]$id, [switch]$KeepScroll) {
     $offset = $ui.Body.VerticalOffset
+    $focus = Get-BodyFocus
     Reset-Body
     $c = $CatMap[$id]
     $items = @($Tools | Where-Object { $_.Cat -eq $id })
@@ -3066,7 +3226,7 @@ function Show-Category([string]$id, [switch]$KeepScroll) {
     }
     if ($script:Switches.Count -gt 0) { Update-TweakState }
     $ui.Body.Content = $root
-    if ($KeepScroll) { $ui.Body.UpdateLayout(); $ui.Body.ScrollToVerticalOffset($offset) } else { $ui.Body.ScrollToTop() }
+    if ($KeepScroll) { $ui.Body.UpdateLayout(); $ui.Body.ScrollToVerticalOffset($offset); Restore-BodyFocus $focus } else { $ui.Body.ScrollToTop() }
 }
 
 function Show-Search([string]$q) {
@@ -3162,8 +3322,16 @@ function New-EmptyCard([int]$glyph, [string]$title, [string]$sub) {
     [void]$row.Children.Add($st)
     return (New-ListCard @($row))
 }
+# Two entries of the same tool look alike without this: which DNS, which drive, which apps
+function Get-ChangeDetail($entry) {
+    $apps = @($entry.Items | Where-Object { $_.Type -eq 'app' } | ForEach-Object { [string]$_.Title })
+    if ($apps.Count -gt 0) { return ($apps -join ', ') }
+    if ([string]$entry.Title -match ':|^Write protection of ') { return [string]$entry.Title }
+    return ''
+}
 function New-ChangeRow($entry) {
     $name = Get-ChangeName $entry
+    $detail = Get-ChangeDetail $entry
     $row = New-Object Windows.Controls.DockPanel
     [void]$row.Children.Add((New-ActivityChip $entry.Tool))
     $text = T 'PutBack'
@@ -3174,12 +3342,19 @@ function New-ChangeRow($entry) {
     $btn.Background = Brush '#262E4A'
     $btn.VerticalAlignment = 'Center'
     $btn.Margin = Thk 14 0 0 0
-    [Windows.Automation.AutomationProperties]::SetName($btn, ((T 'PutBackName') -f $name))
+    [Windows.Automation.AutomationProperties]::SetName($btn, (((T 'PutBackName') -f $name), $detail, (Format-When $entry.Time) | Where-Object { $_ }) -join ', ')
     [Windows.Controls.DockPanel]::SetDock($btn, 'Right')
     [void]$row.Children.Add($btn)
     $st = New-Object Windows.Controls.StackPanel
     $st.VerticalAlignment = 'Center'
     [void]$st.Children.Add((New-Text -Text $name -Size 14 -Color '#F2F4FB' -Weight SemiBold -Trim))
+    if ($detail) {
+        $what = New-Text -Text $detail -Size 12.3 -Color '#C9CFE3' -Trim
+        $what.FlowDirection = 'LeftToRight'
+        if ($script:Lang -eq 'ar') { $what.HorizontalAlignment = 'Left' }
+        $what.Margin = Thk 0 2 0 0
+        [void]$st.Children.Add($what)
+    }
     $items = @($entry.Items)
     $count = T 'ItemsOne'
     if ($items.Count -ne 1) { $count = (T 'ItemsMany') -f $items.Count }
@@ -3214,6 +3389,7 @@ function New-HistoryRow($h) {
 }
 function Show-Activity([switch]$KeepScroll) {
     $offset = $ui.Body.VerticalOffset
+    $focus = Get-BodyFocus
     Reset-Body
     Set-Header (T 'ActivityNav') (T 'ActivitySub')
     $root = New-Object Windows.Controls.StackPanel
@@ -3221,8 +3397,14 @@ function Show-Activity([switch]$KeepScroll) {
     $h = New-SectionHeader (T 'ChangesTitle')
     $h.Margin = Thk 8 0 8 6
     [void]$root.Children.Add($h)
-    $changes = @(Get-WrtpChanges)
+    $changes = @(Get-WrtpChanges)    # first: reading sets a damaged list aside
     [array]::Reverse($changes)
+    $damaged = @(Get-WrtpDamagedLists | Where-Object { [IO.Path]::GetFileName($_) -like 'changes*' })
+    if ($damaged.Count -gt 0) {
+        $warn = New-Text -Text ((T 'ListDamaged') -f $damaged[-1]) -Size 12.5 -Color '#FBBF24' -Wrap
+        $warn.Margin = Thk 8 0 8 10
+        [void]$root.Children.Add($warn)
+    }
     if ($changes.Count -eq 0) { [void]$root.Children.Add((New-EmptyCard 0xE7A7 (T 'ChangesEmpty') (T 'ChangesEmptySub'))) }
     else { [void]$root.Children.Add((New-ListCard @($changes | ForEach-Object { New-ChangeRow $_ }))) }
 
@@ -3233,7 +3415,7 @@ function Show-Activity([switch]$KeepScroll) {
     else { [void]$root.Children.Add((New-ListCard @($runs | ForEach-Object { New-HistoryRow $_ }))) }
 
     $ui.Body.Content = $root
-    if ($KeepScroll) { $ui.Body.UpdateLayout(); $ui.Body.ScrollToVerticalOffset($offset) } else { $ui.Body.ScrollToTop() }
+    if ($KeepScroll) { $ui.Body.UpdateLayout(); $ui.Body.ScrollToVerticalOffset($offset); Restore-BodyFocus $focus } else { $ui.Body.ScrollToTop() }
 }
 
 function New-BrandChip($c, [double]$size) {
@@ -3255,7 +3437,7 @@ function New-BrandChip($c, [double]$size) {
 function Open-Link([string]$url) {
     if ($url -notmatch '^(https?://|mailto:|tel:)') { $url = 'https://' + $url }
     if ($Preview) { Set-Status (T 'PreviewOnly') 'info'; return }
-    try { Start-Process $url; Set-Status ((T 'Opened') -f $url) 'info' } catch { Set-Status $_.Exception.Message 'error' }
+    try { Open-WrtpLink $url; Set-Status ((T 'Opened') -f $url) 'info' } catch { Set-Status $_.Exception.Message 'error' }
 }
 
 # Loads assets\avatar.jpg once; returns $null when the file is missing or unreadable
@@ -3377,8 +3559,10 @@ function Show-Page([string]$id) {
     if ($id -eq 'home') { Show-Home } elseif ($id -eq 'contact') { Show-Contact } elseif ($id -eq 'activity') { Show-Activity } else { Show-Category $id }
 }
 
+$script:Navigating = $false
 function Select-Nav([string]$id) {
-    $NavButtons[$id].IsChecked = $true
+    $script:Navigating = $true
+    try { $NavButtons[$id].IsChecked = $true } finally { $script:Navigating = $false }
     $NavButtons[$id].BringIntoView()
     Show-Page $id
 }
@@ -3409,7 +3593,9 @@ function Add-NavItem([string]$id, [int]$glyph, [string]$color) {
     $lbl.VerticalAlignment = 'Center'
     [void]$sp.Children.Add($lbl)
     $rb.Content = $sp
-    $rb.Add_Click({ Show-Page $this.Tag })
+    # "Checked" is there for a screen reader, which picks a page without a click
+    $rb.Add_Checked({ if ($script:Navigating -or $script:CurrentPage -eq $this.Tag) { return }; Show-Page $this.Tag })
+    $rb.Add_Click({ if ($ui.SearchBox.Text.Length -gt 0) { Show-Page $this.Tag } else { $ui.Body.ScrollToTop() } })
     [void]$ui.SideNav.Children.Add($rb)
     $NavButtons[$id] = $rb
     $NavLabels[$id] = $lbl
@@ -3480,7 +3666,7 @@ if ($sideBrush) {
 $ui.BtnRestore.Add_Click({ Start-Tool $RestoreTool })
 $ui.BtnConsole.Add_Click({
     if ($Preview) { Set-Status (T 'PreviewOnly') 'info'; return }
-    if (Test-Path -LiteralPath $BatPath) { [void](Start-ToolProcess $env:ComSpec ('/c ""' + $BatPath + '""')) } else { Set-Status (T 'Missing') 'error' }
+    if (Test-Path -LiteralPath $BatPath) { [void](Start-ToolProcess $CmdPath ('/c ""' + $BatPath + '""')) } else { Set-Status (T 'Missing') 'error' }
 })
 
 $ui.DlgYes.Add_Click({ Resolve-Confirm })
@@ -3492,9 +3678,31 @@ $ui.BtnMax.Add_Click({
     if ($window.WindowState -eq 'Maximized') { $window.WindowState = 'Normal' } else { $window.WindowState = 'Maximized' }
 })
 $ui.BtnClose.Add_Click({ $window.Close() })
+$script:CloseNow = $false
+function Show-CloseQuestion([string]$about, [string]$text) {
+    $script:PendingTool = $null
+    $script:PendingAction = { $script:CloseNow = $true; $window.Close() }
+    Show-Question (T 'CloseTitle') $about $text (T 'CloseHint') 0xE946 '#7C9CFF' 1 (T 'CloseYes') $false
+}
 $window.Add_Closing({
     param($s, $e)
-    if (@($script:Jobs | Where-Object { $_.Changing }).Count -gt 0) { $e.Cancel = $true; Set-Status (T 'WaitBusy') 'warn' }
+    if ($script:CloseNow) { return }
+    $writing = @($script:Jobs | Where-Object { $_.Changing })
+    if ($writing.Count -gt 0) {
+        $e.Cancel = $true
+        # A change takes seconds. One that hangs must not keep the window open for ever.
+        if (((Get-Date) - ($writing | Sort-Object Start | Select-Object -First 1).Start).TotalSeconds -lt 60) { Set-Status (T 'WaitBusy') 'warn'; return }
+        Show-CloseQuestion '' (T 'CloseStuck')
+    } elseif ($script:Runs.Count -gt 0) {
+        $e.Cancel = $true
+        Show-CloseQuestion (@($script:Runs | ForEach-Object { Get-ShownName $_.Tool }) -join ', ') (T 'CloseRunning')
+    }
+})
+$window.Dispatcher.Add_UnhandledException({
+    param($s, $e)
+    # Something small that goes wrong in one click must not close the window while tools are running
+    $e.Handled = $true
+    Set-Status $e.Exception.GetBaseException().Message 'error'
 })
 $window.Add_Closed({
     $WorkTimer.Stop()
@@ -3527,6 +3735,8 @@ $window.Add_PreviewKeyDown({
 $ui.Body.Add_SizeChanged({ Update-ItemWidth })
 # A window larger than the screen would hide its buttons
 $area = [Windows.SystemParameters]::WorkArea
+$window.MinWidth = [Math]::Min($window.MinWidth, $area.Width)
+$window.MinHeight = [Math]::Min($window.MinHeight, $area.Height)
 $window.Width = [Math]::Max($window.MinWidth, [Math]::Min($window.Width, $area.Width))
 $window.Height = [Math]::Max($window.MinHeight, [Math]::Min($window.Height, $area.Height))
 
@@ -3534,18 +3744,15 @@ $window.Add_ContentRendered({
     Start-OldTaskRepair
     Start-SpecScan
     Start-DriverScan
-    $window.Dispatcher.BeginInvoke([Action]{
-        $script:Sys = Get-SysInfo
-        if ($script:CurrentPage -eq 'home' -and $ui.SearchBox.Text.Length -eq 0) { Show-Home }
-    }, [Windows.Threading.DispatcherPriority]::Background) | Out-Null
+    Start-SysScan
 })
 
 # ------------------------------------------------------------------
 # Start
 # ------------------------------------------------------------------
 try {
-    $NavButtons['home'].IsChecked = $true
     $script:CurrentPage = 'home'
+    $NavButtons['home'].IsChecked = $true
     Set-WindowLanguage
     if ($Load) { return }
     [void]$window.ShowDialog()
