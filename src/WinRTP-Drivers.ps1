@@ -20,7 +20,24 @@ param(
     [string]$Path = ''
 )
 
+# Modules of the Documents folder can be changed by every program, and this file runs as administrator
+$env:PSModulePath = $PSHOME + '\Modules'
+. (Join-Path (Split-Path -Parent $PSCommandPath) 'WinRTP-Core.ps1')
 $ErrorActionPreference = 'Continue'
+# How it ended: the exit code is built from these at the end of the file
+$script:Worked = 0
+$script:NotWorked = 0
+$script:NeedsRestart = $false
+$script:DevicesRead = $true
+function Add-Outcome([bool]$ok) { if ($ok) { $script:Worked++ } else { $script:NotWorked++ } }
+# 0 done, 1 failed, 3 restart needed, 4 partly done, 5 nothing was changed
+# What did not work comes first: "restart to finish" must not hide it. The text asks for the restart in both cases.
+function Get-ExitCode {
+    if ($script:NotWorked -gt 0) { if ($script:Worked -gt 0 -or $script:NeedsRestart) { return 4 }; return 1 }
+    if ($script:NeedsRestart) { return 3 }
+    if ($script:Worked -gt 0) { return 0 }
+    return 5
+}
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
 
 # ------------------------------------------------------------------
@@ -45,6 +62,16 @@ function Read-Choice([string]$prompt) {
 function Test-Yes([string]$answer, [bool]$default = $true) {
     if ($answer -eq '') { return $default }
     return ($answer -match '^(y|yes|1)$')
+}
+function Get-SystemFolder([string]$name) { return [Environment]::GetFolderPath($name) }
+# winget: https://github.com/microsoft/winget-cli/blob/master/doc/windows/package-manager/winget/returnCodes.md
+# Worked, restart needed to finish, or not
+function Add-WingetOutcome([int]$code) {
+    $restart = (@(-1978334967, -1978334965, 3010, 1641) -contains $code)
+    if ($restart) { $script:NeedsRestart = $true }
+    $ok = ($restart -or @(0, -1978335189, -1978335135, -1978334963) -contains $code)
+    Add-Outcome $ok
+    return $ok
 }
 
 # ------------------------------------------------------------------
@@ -95,9 +122,11 @@ function Get-VendorName([string]$hwid) {
 
 function Get-ProblemDevices {
     $list = @()
+    $script:DevicesRead = $true
     try {
         $all = Get-CimInstance Win32_PnPEntity -Filter 'ConfigManagerErrorCode <> 0' -ErrorAction Stop
     } catch {
+        $script:DevicesRead = $false
         Write-Line ('[X] Could not read the device list: ' + $_.Exception.Message) 'Red'
         return $list
     }
@@ -183,6 +212,11 @@ function Show-PCHeader($pc) {
 }
 
 function Show-Problems($problems) {
+    if (-not $script:DevicesRead) {
+        Write-Line '[X] Windows did not answer, so it is not known which devices need a driver.' 'Red'
+        Write-Line '    Restart the PC and try again. "Repair WMI" in Repair OS can help.' 'Yellow'
+        return
+    }
     if (@($problems).Count -eq 0) {
         Write-Line '[OK] Every device has a working driver.' 'Green'
         return
@@ -211,7 +245,7 @@ function Test-IsAdmin {
 # ------------------------------------------------------------------
 function Invoke-DeviceRescan {
     Write-Step 'Asking Windows to re-detect hardware and use drivers it already has...'
-    $out = & pnputil.exe /scan-devices 2>&1
+    [void](& pnputil.exe /scan-devices 2>&1)
     if ($LASTEXITCODE -ne 0) {
         # Older Windows 10 builds do not have /scan-devices; it also needs Administrator rights
         Write-Line ('   (hardware re-scan skipped, pnputil code ' + $LASTEXITCODE + ')') 'DarkGray'
@@ -247,6 +281,14 @@ function Get-DriverFolders {
         } catch { }
     }
     return $found
+}
+
+# A folder like C:\Drivers can be made by every program on this PC. It is never used without a question.
+function Test-FolderToAskAbout([string]$folder) {
+    $own = @(Split-Path -Parent $PSCommandPath)
+    if ($env:WINRTP_HOME) { $own += $env:WINRTP_HOME }
+    foreach ($o in $own) { if ($folder -eq (Join-Path $o 'Drivers')) { return $false } }
+    try { return ((New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($folder))).DriveType -ne 'Removable') } catch { return $true }
 }
 
 function Select-DriverFolder([string]$preset) {
@@ -332,7 +374,11 @@ function Install-FromFolder([string]$folder, $problems, [bool]$askAll = $true) {
         $a = Read-Choice ('Add ALL ' + $infs.Count + ' drivers to Windows anyway (Windows will use only the ones that fit)? [Y/N]:')
         if (-not (Test-Yes $a $false)) { return 0 }
         Write-Step 'Installing all drivers from the folder...'
-        & pnputil.exe /add-driver (Join-Path $folder '*.inf') /subdirs /install
+        & pnputil.exe /add-driver (Join-Path $folder '*.inf') /subdirs /install | Out-Host
+        # 259 = nothing newer for this PC, 3010 = restart needed
+        if ($LASTEXITCODE -eq 3010) { $script:NeedsRestart = $true }
+        if ($LASTEXITCODE -eq 259) { Write-Line '[OK] Windows already has these drivers or newer ones.' 'Green'; return 0 }
+        Add-Outcome (@(0, 3010) -contains $LASTEXITCODE)
         return $infs.Count
     }
 
@@ -340,9 +386,11 @@ function Install-FromFolder([string]$folder, $problems, [bool]$askAll = $true) {
     $ok = 0
     foreach ($m in $toInstall) {
         Write-Line ('   ' + $m.Name) 'White'
-        $out = & pnputil.exe /add-driver $m.FullName /install 2>&1
-        if ($LASTEXITCODE -eq 0 -or $LASTEXITCODE -eq 3010) { $ok++; Write-Line '     installed' 'Green' }
-        else { Write-Line ('     not installed (pnputil code ' + $LASTEXITCODE + ')') 'DarkYellow' }
+        [void](& pnputil.exe /add-driver $m.FullName /install 2>&1)
+        if ($LASTEXITCODE -eq 3010) { $script:NeedsRestart = $true }
+        if ($LASTEXITCODE -eq 0 -or $LASTEXITCODE -eq 3010) { $ok++; Add-Outcome $true; Write-Line '     installed' 'Green' }
+        elseif ($LASTEXITCODE -eq 259) { Write-Line '     Windows already has this driver or a newer one' 'Gray' }
+        else { Add-Outcome $false; Write-Line ('     not installed (pnputil code ' + $LASTEXITCODE + ')') 'DarkYellow' }
     }
     return $ok
 }
@@ -350,7 +398,7 @@ function Install-FromFolder([string]$folder, $problems, [bool]$askAll = $true) {
 # ------------------------------------------------------------------
 # Online: Microsoft Windows Update driver catalog
 # ------------------------------------------------------------------
-function Install-WindowsUpdateDrivers([bool]$ask = $true) {
+function Install-WindowsUpdateDrivers {
     Write-Step 'Searching Microsoft Windows Update for drivers made for this PC...'
     Write-Line '   This needs an internet connection and can take a few minutes.' 'DarkGray'
     try {
@@ -361,6 +409,7 @@ function Install-WindowsUpdateDrivers([bool]$ask = $true) {
         $searcher.Online = $true
         $result = $searcher.Search("IsInstalled=0 and Type='Driver' and IsHidden=0")
     } catch {
+        Add-Outcome $false
         Write-Line ('[X] Windows Update search failed: ' + $_.Exception.Message) 'Red'
         Write-Line '    Check the internet connection, or run "Deep Repair Windows Update" from Repair OS.' 'Yellow'
         return 0
@@ -377,7 +426,7 @@ function Install-WindowsUpdateDrivers([bool]$ask = $true) {
     foreach ($u in $updates) {
         $extra = @()
         if ($u.DriverClass) { $extra += $u.DriverClass }
-        if ($u.DriverVerDate) { try { $extra += ([datetime]$u.DriverVerDate).ToString('yyyy-MM-dd') } catch { } }
+        if ($u.DriverVerDate) { try { $extra += ([datetime]$u.DriverVerDate).ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture) } catch { } }
         $mb = [Math]::Round(([double]$u.MaxDownloadSize) / 1MB, 1)
         if ($mb -gt 0) { $extra += ([string]$mb + ' MB') }
         Write-Line ('[' + $i + '] ' + $u.Title) 'Cyan'
@@ -386,17 +435,15 @@ function Install-WindowsUpdateDrivers([bool]$ask = $true) {
     }
     Write-Rule
 
+    # Drivers and firmware cannot always be undone, so Enter installs nothing
     $pick = @()
-    if ($ask) {
-        $c = Read-Choice 'Install: [A] all (recommended)  /  numbers like 1,3  /  [0] skip:'
-        if ($c -eq '0') { return 0 }
-        if ($c -eq '' -or $c -match '^[aAyY]') { $pick = $updates }
-        else {
-            foreach ($part in ($c -split '[,\s]+')) {
-                if ($part -match '^\d+$') { $n = [int]$part; if ($n -ge 1 -and $n -le $updates.Count) { $pick += $updates[$n - 1] } }
-            }
+    $c = Read-Choice 'Install: [A] all  /  numbers like 1,3  /  Enter = skip:'
+    if ($c -match '^(a|all|y|yes)$') { $pick = $updates }
+    else {
+        foreach ($part in ($c -split '[,\s]+')) {
+            if ($part -match '^\d+$') { $n = [int]$part; if ($n -ge 1 -and $n -le $updates.Count) { $pick += $updates[$n - 1] } }
         }
-    } else { $pick = $updates }
+    }
     if ($pick.Count -eq 0) { Write-Line 'Nothing selected.' 'Gray'; return 0 }
 
     $coll = New-Object -ComObject Microsoft.Update.UpdateColl
@@ -414,6 +461,7 @@ function Install-WindowsUpdateDrivers([bool]$ask = $true) {
         $inst.Updates = $coll
         $res = $inst.Install()
     } catch {
+        Add-Outcome $false
         Write-Line ('[X] Install failed: ' + $_.Exception.Message) 'Red'
         return 0
     }
@@ -421,82 +469,86 @@ function Install-WindowsUpdateDrivers([bool]$ask = $true) {
     for ($i = 0; $i -lt $coll.Count; $i++) {
         $rc = $res.GetUpdateResult($i).ResultCode
         $t = $coll.Item($i).Title
+        Add-Outcome ($rc -eq 2 -or $rc -eq 3)
         if ($rc -eq 2 -or $rc -eq 3) { $ok++; Write-Line ('   [OK] ' + $t) 'Green' }
         else { Write-Line ('   [X]  ' + $t + '  (result ' + $rc + ')') 'Red' }
     }
-    if ($res.RebootRequired) {
-        $script:NeedsRestart = $true
-        Write-Line '[!] Restart the PC to finish installing the drivers.' 'Yellow'
-    }
+    if ($res.RebootRequired) { $script:NeedsRestart = $true }
     return $ok
 }
 
 # ------------------------------------------------------------------
 # Microsoft Surface: official driver & firmware .msi for each model
 # Source of the model list: learn.microsoft.com/surface/manage-surface-driver-and-firmware-updates
+# Models and SKUs that Windows reports: learn.microsoft.com/surface/surface-system-sku-reference
 # Each Id is the Microsoft Download Center page (microsoft.com/download/details.aspx?id=<Id>).
-# Rx is matched against the normalized model name from Windows; Cpu narrows Intel / AMD / ARM variants.
+# Rx is matched against the normalized model name from Windows; Cpu narrows Intel / AMD / ARM variants,
+# Sku the variants with a modem. File is the start of the file name, up to "_Win10_" or "_Win11_".
 # Order matters: the first matching entry wins, so specific entries come first.
 # ------------------------------------------------------------------
 $SurfaceCatalog = @(
     # Surface Laptop Go / Studio before the generic Surface Laptop entries
-    @{ Id = '105608'; Name = 'Surface Laptop Go 3';                               Rx = 'laptop go 3' }
-    @{ Id = '104251'; Name = 'Surface Laptop Go 2';                               Rx = 'laptop go 2' }
-    @{ Id = '102261'; Name = 'Surface Laptop Go';                                 Rx = 'laptop go$' }
-    @{ Id = '105610'; Name = 'Surface Laptop Studio 2';                           Rx = 'laptop studio 2' }
-    @{ Id = '103505'; Name = 'Surface Laptop Studio';                             Rx = 'laptop studio$' }
+    @{ Id = '105608'; Name = 'Surface Laptop Go 3';                               Rx = 'laptop go 3'; File = 'SurfaceLaptopGo3' }
+    @{ Id = '104251'; Name = 'Surface Laptop Go 2';                               Rx = 'laptop go 2'; File = 'SurfaceLaptopGo2' }
+    @{ Id = '102261'; Name = 'Surface Laptop Go';                                 Rx = 'laptop go$'; File = 'SurfaceLaptopGo' }
+    @{ Id = '105610'; Name = 'Surface Laptop Studio 2';                           Rx = 'laptop studio 2'; File = 'SurfaceLaptopStudio2' }
+    @{ Id = '103505'; Name = 'Surface Laptop Studio';                             Rx = 'laptop studio$'; File = 'SurfaceLaptopStudio' }
     # Surface Laptop
-    @{ Id = '108884'; Name = 'Surface Laptop Ultra';                              Rx = 'laptop ultra' }
-    @{ Id = '108876'; Name = 'Surface Laptop 13-inch 2nd Edition (Snapdragon)';   Rx = 'laptop.*13.?inch.*2nd' }
-    @{ Id = '108705'; Name = 'Surface Laptop 8th Edition (Snapdragon)';           Rx = 'laptop.*8th'; Cpu = 'ARM' }
-    @{ Id = '108669'; Name = 'Surface Laptop for Business 8th Edition (Intel)';   Rx = 'laptop.*8th' }
-    @{ Id = '108198'; Name = 'Surface Laptop 13-inch 1st Edition (Snapdragon)';   Rx = 'laptop.*13.?inch'; Cpu = 'ARM' }
-    @{ Id = '108670'; Name = 'Surface Laptop 13-inch 1st Edition (Intel)';        Rx = 'laptop.*13.?inch' }
-    @{ Id = '108347'; Name = 'Surface Laptop 5G for Business 7th Edition (Intel)'; Rx = 'laptop.*(5g.*7th|7th.*5g)' }
-    @{ Id = '106120'; Name = 'Surface Laptop 7th Edition (Snapdragon)';           Rx = 'laptop.*7th'; Cpu = 'ARM' }
-    @{ Id = '108014'; Name = 'Surface Laptop for Business 7th Edition (Intel)';   Rx = 'laptop.*7th' }
-    @{ Id = '105946'; Name = 'Surface Laptop 6';                                  Rx = 'laptop 6' }
-    @{ Id = '104679'; Name = 'Surface Laptop 5';                                  Rx = 'laptop 5' }
-    @{ Id = '102923'; Name = 'Surface Laptop 4 (AMD)';                            Rx = 'laptop 4'; Cpu = 'AMD' }
-    @{ Id = '102924'; Name = 'Surface Laptop 4 (Intel)';                          Rx = 'laptop 4' }
-    @{ Id = '100428'; Name = 'Surface Laptop 3 (AMD)';                            Rx = 'laptop 3'; Cpu = 'AMD' }
-    @{ Id = '100429'; Name = 'Surface Laptop 3 (Intel)';                          Rx = 'laptop 3' }
-    @{ Id = '57515';  Name = 'Surface Laptop 2';                                  Rx = 'laptop 2' }
-    @{ Id = '55489';  Name = 'Surface Laptop';                                    Rx = 'laptop$' }
+    @{ Id = '108884'; Name = 'Surface Laptop Ultra';                              Rx = 'laptop ultra'; File = 'SurfaceLaptopUltra' }
+    @{ Id = '108876'; Name = 'Surface Laptop 13-inch 2nd Edition (Snapdragon)';   Rx = 'laptop.*13.?in.*2nd'; File = 'SurfaceLaptop13in2ndEditionwithSnapdragon' }
+    @{ Id = '108705'; Name = 'Surface Laptop 8th Edition (Snapdragon)';           Rx = 'laptop.*8th'; Cpu = 'ARM'; File = 'SurfaceLaptop8withSnapdragon' }
+    @{ Id = '108669'; Name = 'Surface Laptop for Business 8th Edition (Intel)';   Rx = 'laptop.*8th'; File = 'SurfaceLaptop8withIntel' }
+    @{ Id = '108198'; Name = 'Surface Laptop 13-inch 1st Edition (Snapdragon)';   Rx = 'laptop.*13.?in'; Cpu = 'ARM'; File = 'SurfaceLaptop_13in_1st_Edition' }
+    @{ Id = '108670'; Name = 'Surface Laptop 13-inch 1st Edition (Intel)';        Rx = 'laptop.*13.?in'; File = 'SurfaceLaptop13in1stEdIntel' }
+    @{ Id = '108347'; Name = 'Surface Laptop 5G for Business 7th Edition (Intel)'; Rx = 'laptop.*(5g.*7th|7th.*5g)'; File = 'SurfaceLaptop7-5GforBusinesswithIntel' }
+    @{ Id = '106120'; Name = 'Surface Laptop 7th Edition (Snapdragon)';           Rx = 'laptop.*7th'; Cpu = 'ARM'; File = 'SurfaceLaptop7_ARM' }
+    @{ Id = '108014'; Name = 'Surface Laptop for Business 7th Edition (Intel)';   Rx = 'laptop.*7th'; File = 'SurfaceLaptop7withIntel' }
+    @{ Id = '105946'; Name = 'Surface Laptop 6';                                  Rx = 'laptop 6'; File = 'SurfaceLaptop6forBusiness' }
+    @{ Id = '104679'; Name = 'Surface Laptop 5';                                  Rx = 'laptop 5'; File = 'SurfaceLaptop5' }
+    @{ Id = '102923'; Name = 'Surface Laptop 4 (AMD)';                            Rx = 'laptop 4'; Cpu = 'AMD'; File = 'SurfaceLaptop4_AMD' }
+    @{ Id = '102924'; Name = 'Surface Laptop 4 (Intel)';                          Rx = 'laptop 4'; File = 'SurfaceLaptop4_Intel' }
+    @{ Id = '100428'; Name = 'Surface Laptop 3 (AMD)';                            Rx = 'laptop 3'; Cpu = 'AMD'; File = 'SurfaceLaptop3_AMD' }
+    @{ Id = '100429'; Name = 'Surface Laptop 3 (Intel)';                          Rx = 'laptop 3'; File = 'SurfaceLaptop3_Intel' }
+    @{ Id = '57515';  Name = 'Surface Laptop 2';                                  Rx = 'laptop 2'; File = 'SurfaceLaptop2' }
+    @{ Id = '55489';  Name = 'Surface Laptop';                                    Rx = 'laptop$'; File = 'SurfaceLaptop' }
     # Surface Pro
-    @{ Id = '108877'; Name = 'Surface Pro 12-inch 2nd Edition (Snapdragon)';      Rx = 'pro.*12.?inch.*2nd' }
-    @{ Id = '108199'; Name = 'Surface Pro 12-inch 1st Edition';                   Rx = 'pro.*12.?inch' }
-    @{ Id = '108706'; Name = 'Surface Pro 12th Edition (Snapdragon)';             Rx = 'pro.*12th'; Cpu = 'ARM' }
-    @{ Id = '108671'; Name = 'Surface Pro for Business 12th Edition (Intel)';     Rx = 'pro.*12th' }
-    @{ Id = '106119'; Name = 'Surface Pro 11th Edition (Snapdragon)';             Rx = 'pro.*11th'; Cpu = 'ARM' }
-    @{ Id = '108013'; Name = 'Surface Pro for Business 11th Edition (Intel)';     Rx = 'pro.*11th' }
-    @{ Id = '106292'; Name = 'Surface Pro 10 with 5G for Business';               Rx = 'pro 10.*5g' }
-    @{ Id = '105947'; Name = 'Surface Pro 10';                                    Rx = 'pro 10' }
-    @{ Id = '105941'; Name = 'Surface Pro 9 with 5G (SQ3)';                       Rx = 'pro 9'; Cpu = 'ARM' }
-    @{ Id = '104680'; Name = 'Surface Pro 9 (Intel)';                             Rx = 'pro 9' }
-    @{ Id = '103503'; Name = 'Surface Pro 8';                                     Rx = 'pro 8' }
-    @{ Id = '102633'; Name = 'Surface Pro 7+ and Surface Pro 7+ (LTE)';           Rx = 'pro 7(\+| ?plus)' }
-    @{ Id = '100419'; Name = 'Surface Pro 7';                                     Rx = 'pro 7' }
-    @{ Id = '57514';  Name = 'Surface Pro 6';                                     Rx = 'pro 6' }
-    @{ Id = '56278';  Name = 'Surface Pro 5 (LTE)';                               Rx = 'pro$'; Sku = '1807' }
-    @{ Id = '55484';  Name = 'Surface Pro 5 (Wi-Fi)';                             Rx = 'pro$'; Sku = '1796' }
-    @{ Id = '49498';  Name = 'Surface Pro 4';                                     Rx = 'pro 4' }
-    @{ Id = '38826';  Name = 'Surface Pro 3';                                     Rx = 'pro 3' }
-    @{ Id = '49042';  Name = 'Surface Pro 2';                                     Rx = 'pro 2' }
-    @{ Id = '49038';  Name = 'Surface Pro';                                       Rx = 'pro$' }
+    @{ Id = '108877'; Name = 'Surface Pro 12-inch 2nd Edition (Snapdragon)';      Rx = 'pro.*12.?in.*2nd'; File = 'SurfacePro12in2ndEditionwithSnapdragon' }
+    @{ Id = '108199'; Name = 'Surface Pro 12-inch 1st Edition';                   Rx = 'pro.*12.?in'; File = 'SurfacePro_12in_1st_Edition' }
+    @{ Id = '108706'; Name = 'Surface Pro 12th Edition (Snapdragon)';             Rx = 'pro.*12th'; Cpu = 'ARM'; File = 'SurfacePro12withSnapdragon' }
+    @{ Id = '108671'; Name = 'Surface Pro for Business 12th Edition (Intel)';     Rx = 'pro.*12th'; File = 'SurfacePro12withIntel' }
+    @{ Id = '106119'; Name = 'Surface Pro 11th Edition (Snapdragon)';             Rx = 'pro.*11th'; Cpu = 'ARM'; File = 'SurfacePro11_ARM' }
+    @{ Id = '108013'; Name = 'Surface Pro for Business 11th Edition (Intel)';     Rx = 'pro.*11th'; File = 'SurfacePro11withIntel' }
+    @{ Id = '106292'; Name = 'Surface Pro 10 with 5G for Business';               Rx = 'pro 10.*5g'; File = 'SurfacePro10with5GforBusiness' }
+    @{ Id = '105947'; Name = 'Surface Pro 10';                                    Rx = 'pro 10'; File = 'SurfacePro10forBusiness' }
+    @{ Id = '105941'; Name = 'Surface Pro 9 with 5G (SQ3)';                       Rx = 'pro 9'; Cpu = 'ARM'; File = 'SurfacePro9-5G' }
+    @{ Id = '104680'; Name = 'Surface Pro 9 (Intel)';                             Rx = 'pro 9'; File = 'SurfacePro9' }
+    @{ Id = '103503'; Name = 'Surface Pro 8';                                     Rx = 'pro 8'; File = 'SurfacePro8' }
+    @{ Id = '102633'; Name = 'Surface Pro 7+ and Surface Pro 7+ (LTE)';           Rx = 'pro 7(\+| ?plus)'; File = 'SurfacePro7+' }
+    @{ Id = '100419'; Name = 'Surface Pro 7';                                     Rx = 'pro 7'; File = 'SurfacePro7' }
+    @{ Id = '57514';  Name = 'Surface Pro 6';                                     Rx = 'pro 6'; File = 'SurfacePro6' }
+    @{ Id = '56278';  Name = 'Surface Pro 5 (LTE)';                               Rx = 'pro$'; Sku = '1807'; File = 'SurfacePro' }
+    @{ Id = '55484';  Name = 'Surface Pro 5 (Wi-Fi)';                             Rx = 'pro$'; Sku = '1796'; File = 'SurfacePro' }
+    @{ Id = '49498';  Name = 'Surface Pro 4';                                     Rx = 'pro 4'; File = 'SurfacePro4' }
+    @{ Id = '38826';  Name = 'Surface Pro 3';                                     Rx = 'pro 3'; File = 'SurfacePro3' }
+    @{ Id = '49042';  Name = 'Surface Pro 2';                                     Rx = 'pro 2'; File = 'SurfacePro2' }
+    @{ Id = '49038';  Name = 'Surface Pro';                                       Rx = 'pro$'; File = 'SurfacePro' }
     # Surface Book / Go / Studio / Surface 3
-    @{ Id = '101315'; Name = 'Surface Book 3';                                    Rx = 'book 3' }
-    @{ Id = '56261';  Name = 'Surface Book 2';                                    Rx = 'book 2' }
-    @{ Id = '49497';  Name = 'Surface Book';                                      Rx = 'book$' }
-    @{ Id = '105609'; Name = 'Surface Go 4';                                      Rx = 'go 4' }
-    @{ Id = '103504'; Name = 'Surface Go 3';                                      Rx = 'go 3' }
-    @{ Id = '101304'; Name = 'Surface Go 2';                                      Rx = 'go 2' }
-    @{ Id = '57601';  Name = 'Surface Go (LTE)';                                  Rx = 'surface go$'; Sku = 'LTE' }
-    @{ Id = '57439';  Name = 'Surface Go (Wi-Fi)';                                Rx = 'surface go$' }
-    @{ Id = '104681'; Name = 'Surface Studio 2+';                                 Rx = 'studio 2(\+| ?plus)' }
-    @{ Id = '57593';  Name = 'Surface Studio 2';                                  Rx = 'studio 2' }
-    @{ Id = '54311';  Name = 'Surface Studio';                                    Rx = 'surface studio$' }
-    @{ Id = '49040';  Name = 'Surface 3 (Wi-Fi)';                                 Rx = 'surface 3$' }
+    @{ Id = '101315'; Name = 'Surface Book 3';                                    Rx = 'book 3'; File = 'SurfaceBook3' }
+    @{ Id = '56261';  Name = 'Surface Book 2';                                    Rx = 'book 2'; File = 'SurfaceBook2' }
+    @{ Id = '49497';  Name = 'Surface Book';                                      Rx = 'book$'; File = 'SurfaceBook' }
+    @{ Id = '105609'; Name = 'Surface Go 4';                                      Rx = 'go 4'; File = 'SurfaceGo4' }
+    @{ Id = '103504'; Name = 'Surface Go 3';                                      Rx = 'go 3'; File = 'SurfaceGo3' }
+    @{ Id = '101304'; Name = 'Surface Go 2';                                      Rx = 'go 2'; File = 'SurfaceGo2' }
+    @{ Id = '57601';  Name = 'Surface Go (LTE)';                                  Rx = 'surface go$'; Sku = '1825'; File = 'SurfaceGo' }
+    @{ Id = '57439';  Name = 'Surface Go (Wi-Fi)';                                Rx = 'surface go$'; File = 'SurfaceGo' }
+    @{ Id = '104681'; Name = 'Surface Studio 2+';                                 Rx = 'studio 2(\+| ?plus)'; File = 'SurfaceStudio2+' }
+    @{ Id = '57593';  Name = 'Surface Studio 2';                                  Rx = 'studio 2'; File = 'SurfaceStudio2' }
+    @{ Id = '54311';  Name = 'Surface Studio';                                    Rx = 'surface studio$'; File = 'SurfaceStudio' }
+    @{ Id = '49039';  Name = 'Surface 3 (LTE, AT&T)';                             Rx = 'surface 3$'; Sku = '_US1'; File = 'Surface3_4GLTE-ATT' }
+    @{ Id = '49920';  Name = 'Surface 3 (LTE, Verizon)';                          Rx = 'surface 3$'; Sku = '_US2'; File = 'Surface3_4GLTE-VZ' }
+    @{ Id = '49041';  Name = 'Surface 3 (LTE, outside North America)';            Rx = 'surface 3$'; Sku = '_ROW'; File = 'Surface3_4GLTE-RestOfTheWorld' }
+    # Microsoft has no pack for the North American LTE model (NAG)
+    @{ Id = '49040';  Name = 'Surface 3 (Wi-Fi)';                                 Rx = 'surface 3$'; NotSku = '_NAG'; File = 'Surface3_WiFi' }
 )
 
 function Get-CpuKind {
@@ -508,13 +560,14 @@ function Get-CpuKind {
 }
 
 function Get-SurfaceModel([string]$model, [string]$sku) {
-    $norm = ($model.ToLower() -replace '[,()]', ' ' -replace '\bfor business\b', '' -replace '\s+', ' ').Trim()
+    $norm = ($model.ToLower() -replace '^microsoft ', '' -replace '[,()]', ' ' -replace '\bfor business\b', '' -replace '\s+', ' ').Trim()
     if ($norm -notmatch '^surface') { return $null }
     $cpu = Get-CpuKind
     foreach ($e in $SurfaceCatalog) {
         if ($norm -notmatch $e.Rx) { continue }
         if ($e.Cpu -and $e.Cpu -ne $cpu) { continue }
         if ($e.Sku -and ([string]$sku) -notmatch [regex]::Escape($e.Sku)) { continue }
+        if ($e.NotSku -and ([string]$sku) -match [regex]::Escape($e.NotSku)) { continue }
         return $e
     }
     return $null
@@ -524,23 +577,32 @@ function Get-WinBuild {
     try { return [int](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction Stop).CurrentBuildNumber } catch { return [Environment]::OSVersion.Version.Build }
 }
 
-# Picks the .msi made for this Windows: same Windows 10/11 family, the highest build not newer than this PC
-function Select-SurfaceMsi([string[]]$names, [int]$build) {
+# The models whose packs have this file name, for example SurfaceLaptop4_Intel_Win11_22631_26.091.11858.0.msi
+function Get-SurfacePackOwner([string]$file) {
+    if ((Split-Path -Leaf $file) -notmatch '^(.+?)_Win\d') { return }
+    $start = $Matches[1]
+    $SurfaceCatalog | Where-Object { $_.File -eq $start }
+}
+
+# Picks the .msi made for this Windows: the highest build that is not newer than this PC, first of the same
+# Windows (10 or 11). A pack for a newer Windows is never picked, and neither is one of another model:
+# the pages of Microsoft and the Downloads folder also hold those.
+function Select-SurfaceMsi([string[]]$names, [int]$build, $entry = $null) {
     $win = 10
     if ($build -ge 22000) { $win = 11 }
     $items = @()
     foreach ($n in $names) {
         $file = Split-Path -Leaf $n
-        if ($file -match '_Win(10|11)_(\d{5})_([\d\.]+)\.msi$') {
+        if ($entry -and @(Get-SurfacePackOwner $file | ForEach-Object { $_.Id }) -notcontains $entry.Id) { continue }
+        if ($file -match '_Win(10|11)_(\d{5})_([\d\.]+)(?:_[A-Za-z]+)?(?:_\d+)?\.msi$') {
             $items += [pscustomobject]@{ Path = $n; File = $file; Win = [int]$Matches[1]; Build = [int]$Matches[2]; Ver = $Matches[3] }
         }
     }
-    if ($items.Count -eq 0) { return $null }
-    $sameWin = @($items | Where-Object { $_.Win -eq $win })
-    if ($sameWin.Count -eq 0) { $sameWin = $items }
-    $fit = @($sameWin | Where-Object { $_.Build -le $build })
-    if ($fit.Count -eq 0) { $fit = $sameWin }
-    $verKey = { $v = $_.Ver; try { [version]$v } catch { [version]'0.0' } }
+    $fit = @($items | Where-Object { $_.Build -le $build })
+    if ($fit.Count -eq 0) { return $null }
+    $sameWin = @($fit | Where-Object { $_.Win -eq $win })
+    if ($sameWin.Count -gt 0) { $fit = $sameWin }
+    $verKey = { $v = $_.Ver; if ($v -notmatch '\.') { $v += '.0' }; try { [version]$v } catch { [version]'0.0' } }
     return ($fit | Sort-Object Build, @{ Expression = $verKey } -Descending | Select-Object -First 1)
 }
 
@@ -562,29 +624,23 @@ function Get-SurfaceSaveFolder($entry) {
         $t = Join-Path $f ('Surface\' + $entry.Id)
         try { New-Item -ItemType Directory -Force -Path $t -ErrorAction Stop | Out-Null; return $t } catch { }
     }
-    $t = Join-Path $env:TEMP ('WinRTP\Surface\' + $entry.Id)
-    New-Item -ItemType Directory -Force -Path $t | Out-Null
-    return $t
+    return (Get-WrtpFolder ('Downloads\Surface\' + $entry.Id))
 }
 
-# File name prefix Microsoft uses, e.g. 'Surface Laptop 7th Edition (Snapdragon)' -> SurfaceLaptop7
-function Get-SurfacePrefix($entry) {
-    $n = $entry.Name -replace '\(.*?\)', '' -replace ' and Surface.*$', '' -replace ' for Business', '' -replace ' with 5G.*$', ''
-    $n = $n -replace '(\d+)(st|nd|rd|th) Edition', '$1'
-    return ($n -replace '[^A-Za-z0-9]', '')
-}
-
+# Packs for this model that are on this PC or a USB stick already
 function Find-LocalSurfaceMsi($entry) {
-    # The file name starts with the model without spaces, e.g. SurfaceLaptop4_Intel_Win11_...
-    $prefix = Get-SurfacePrefix $entry
     $dirs = @(Get-DriverFolders)
-    $dl = Join-Path $env:USERPROFILE 'Downloads'
+    $dl = Join-Path (Get-SystemFolder 'UserProfile') 'Downloads'
     if (Test-Path -LiteralPath $dl) { $dirs += $dl }
-    $dirs += (Join-Path $env:TEMP 'WinRTP')
+    $dirs += (Get-WrtpPath 'Downloads')
     $found = @()
     foreach ($d in $dirs) {
         if (-not (Test-Path -LiteralPath $d)) { continue }
-        $found += @(Get-ChildItem -LiteralPath $d -Filter ($prefix + '_*.msi') -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+        # A name that belongs to two models, like SurfacePro_ or SurfaceGo_, does not tell which one it is for
+        $found += @(Get-ChildItem -LiteralPath $d -Filter 'Surface*.msi' -Recurse -File -ErrorAction SilentlyContinue | Where-Object {
+            $owner = @(Get-SurfacePackOwner $_.Name)
+            $owner.Count -eq 1 -and $owner[0].Id -eq $entry.Id
+        } | ForEach-Object { $_.FullName })
         # packs saved by WinRTP are kept in Surface\<download id>
         $own = Join-Path $d ('Surface\' + $entry.Id)
         if (Test-Path -LiteralPath $own) { $found += @(Get-ChildItem -LiteralPath $own -Filter '*.msi' -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }) }
@@ -592,27 +648,38 @@ function Find-LocalSurfaceMsi($entry) {
     return @($found | Select-Object -Unique)
 }
 
+# The file gets its real name only when all of it is there, so half a download is never taken for a pack
 function Save-File([string]$url, [string]$target) {
     Write-Line ('   From: ' + $url) 'DarkGray'
     Write-Line ('   To  : ' + $target) 'DarkGray'
+    $part = $target + '.part'
+    if (Test-Path -LiteralPath $part) { Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue }
     try {
         Import-Module BitsTransfer -ErrorAction Stop
-        Start-BitsTransfer -Source $url -Destination $target -DisplayName 'WinRTP Surface driver pack' -Description (Split-Path -Leaf $target) -ErrorAction Stop
+        Start-BitsTransfer -Source $url -Destination $part -DisplayName 'WinRTP Surface driver pack' -Description (Split-Path -Leaf $target) -ErrorAction Stop
+        Move-Item -LiteralPath $part -Destination $target -Force -ErrorAction Stop
         return $true
     } catch {
         Write-Line ('   BITS download failed (' + $_.Exception.Message + '), trying a direct download...') 'DarkYellow'
     }
     try {
         $ProgressPreference = 'SilentlyContinue'
-        Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $target -TimeoutSec 7200
+        Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $part -TimeoutSec 7200
+        Move-Item -LiteralPath $part -Destination $target -Force -ErrorAction Stop
         return $true
     } catch {
+        Add-Outcome $false
         Write-Line ('[X] Download failed: ' + $_.Exception.Message) 'Red'
-        if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue }
+        if (Test-Path -LiteralPath $part) { Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue }
         return $false
     }
 }
 
+# True when the file is intact and signed by this company
+function Test-Signer([string]$path, [string]$company) {
+    try { $sig = Get-AuthenticodeSignature -LiteralPath $path -ErrorAction Stop } catch { return $false }
+    return ($sig.Status -eq 'Valid' -and $sig.SignerCertificate.Subject -match ('(^|,\s*)O="?' + [regex]::Escape($company) + '"?(,|$)'))
+}
 # 'Microsoft' = intact and signed by Microsoft, 'Damaged' = changed or incomplete, 'Unknown' = anything else
 function Get-PackTrust([string]$path) {
     try { $sig = Get-AuthenticodeSignature -LiteralPath $path -ErrorAction Stop } catch { return 'Unknown' }
@@ -623,36 +690,55 @@ function Get-PackTrust([string]$path) {
 
 # The pack may come from Downloads or a USB stick and is installed as Administrator,
 # so a matching file name alone is not enough.
-function Confirm-SurfaceMsi([string]$msi) {
+function Confirm-SurfaceMsi([string]$msi, [string]$source = $msi) {
     switch (Get-PackTrust $msi) {
         'Microsoft' { Write-Line '[OK] Signed by Microsoft.' 'Green'; return $true }
         'Damaged' {
+            Add-Outcome $false
             Write-Line '[X] This file was changed or did not download completely, so it was not installed.' 'Red'
-            Write-Line ('    Delete it and run this tool again: ' + $msi) 'Yellow'
+            Write-Line ('    Delete it and run this tool again: ' + $source) 'Yellow'
             return $false
         }
         default {
             Write-Line '[!] This file is not signed by Microsoft. Only continue if you downloaded it from microsoft.com yourself:' 'Yellow'
-            Write-Line ('    ' + $msi) 'Yellow'
+            Write-Line ('    ' + $source) 'Yellow'
             return (Test-Yes (Read-Choice 'Install it anyway? [y/N]:') $false)
         }
     }
 }
 
-function Install-SurfaceMsi([string]$msi) {
-    if (-not (Confirm-SurfaceMsi $msi)) { return $false }
+# A pack in Downloads or on a USB stick can be changed by any program after it was checked. So the check and
+# the installation both use a copy in a folder that only administrators can write to.
+function Copy-ToSafeFolder([string]$file) {
+    $safe = Get-WrtpFolder 'Downloads'
+    if ([IO.Path]::GetFullPath($file).StartsWith([IO.Path]::GetFullPath($safe) + '\', [StringComparison]::OrdinalIgnoreCase)) { return $file }
+    $dir = Get-WrtpFolder ('Downloads\Install-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    $copy = Join-Path $dir (Split-Path -Leaf $file)
+    Copy-Item -LiteralPath $file -Destination $copy -ErrorAction Stop
+    return $copy
+}
+function Install-SurfaceMsi([string]$source) {
+    Write-Step 'Preparing the driver pack...'
+    try { $msi = Copy-ToSafeFolder $source }
+    catch { Add-Outcome $false; Write-Line ('[X] The pack could not be copied: ' + $_.Exception.Message) 'Red'; return $false }
+    try { return (Install-CheckedMsi $msi $source) }
+    finally { if ($msi -ne $source) { Remove-Item -LiteralPath (Split-Path -Parent $msi) -Recurse -Force -ErrorAction SilentlyContinue } }
+}
+function Install-CheckedMsi([string]$msi, [string]$source) {
+    if (-not (Confirm-SurfaceMsi $msi $source)) { return $false }
     Write-Step ('Installing ' + (Split-Path -Leaf $msi) + ' ...')
     Write-Line '   Keep the charger connected. The screen may flicker while drivers and firmware install.' 'Yellow'
-    $log = Join-Path $env:TEMP ('WinRTP-Surface-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
-    $p = Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', ('"' + $msi + '"'), '/passive', '/norestart', '/l*v', ('"' + $log + '"')) -Wait -PassThru
+    $log = Join-Path (Get-WrtpFolder 'Logs') ('Surface-' + (Get-WrtpStamp) + '.log')
+    $p = Start-Process -FilePath (Join-Path (Get-SystemFolder 'System') 'msiexec.exe') -ArgumentList @('/i', ('"' + $msi + '"'), '/passive', '/norestart', '/l*v', ('"' + $log + '"')) -Wait -PassThru
     switch ($p.ExitCode) {
         0       { Write-Line '[OK] Surface drivers and firmware installed.' 'Green' }
         3010    { Write-Line '[OK] Installed. Restart the PC to finish (firmware updates run during the restart).' 'Green'; $script:NeedsRestart = $true }
         1602    { Write-Line '[!] Installation was cancelled.' 'Yellow' }
-        1638    { Write-Line '[OK] This version (or a newer one) is already installed.' 'Green' }
+        1638    { Write-Line '[!] Another version of this pack is installed already. Nothing was changed.' 'Yellow' }
         default { Write-Line ('[X] msiexec finished with code ' + $p.ExitCode + '. Log: ' + $log) 'Red' }
     }
-    return ($p.ExitCode -eq 0 -or $p.ExitCode -eq 3010 -or $p.ExitCode -eq 1638)
+    if (@(1602, 1638) -notcontains $p.ExitCode) { Add-Outcome (@(0, 3010) -contains $p.ExitCode) }
+    return (@(0, 1638, 3010) -contains $p.ExitCode)
 }
 
 # Downloads (or reuses) the right .msi for a model; installs it when $install is set
@@ -661,10 +747,15 @@ function Invoke-SurfacePack($entry, [bool]$install, [bool]$forThisPC) {
     Write-Line ''
     Write-Line ('Model   : ' + $entry.Name) 'White'
     if ($forThisPC) { Write-Line ('Windows : build ' + $build) 'White' }
+    if ($install) {
+        Write-Line '[!] The pack also updates the firmware of this Surface. Firmware stays: a restore point does not bring the old one back.' 'Yellow'
+        Write-Line '    Keep the charger connected and do not turn the device off.' 'Yellow'
+        if (-not (Test-Yes (Read-Choice 'Continue? [y/N]:') $false)) { return }
+    }
 
     $local = @(Find-LocalSurfaceMsi $entry)
     if ($local.Count -gt 0 -and $forThisPC) {
-        $best = Select-SurfaceMsi $local $build
+        $best = Select-SurfaceMsi $local $build $entry
         if ($best) {
             Write-Line ('[OK] Driver pack already on this PC / USB: ' + $best.Path) 'Green'
             $a = Read-Choice 'Use this file (no download needed)? [Y/N]:'
@@ -680,24 +771,26 @@ function Invoke-SurfacePack($entry, [bool]$install, [bool]$forThisPC) {
     if ($links.Count -eq 0) {
         Write-Line '[!] No .msi link was found (no internet, or the page is busy). Opening the page in the browser:' 'Yellow'
         Write-Line '    download the file whose name has your Windows build, then run this tool again.' 'Yellow'
-        Start-Process ('https://www.microsoft.com/download/details.aspx?id=' + $entry.Id)
+        Open-WrtpLink ('https://www.microsoft.com/download/details.aspx?id=' + $entry.Id)
         return
     }
     Write-Line ('   ' + $links.Count + ' package(s) on the page:') 'Gray'
     foreach ($l in $links) { Write-Line ('     ' + (Split-Path -Leaf $l)) 'DarkGray' }
 
     if ($forThisPC) {
-        $best = Select-SurfaceMsi $links $build
+        $best = Select-SurfaceMsi $links $build $entry
     } else {
         # Preparing a USB stick for another device: ask which Windows it runs
         $w = Read-Choice 'Which Windows is on that device? [1] Windows 11 (default)  [2] Windows 10:'
         $b = 26100
         if ($w -eq '2') { $b = 19045 }
-        $best = Select-SurfaceMsi $links $b
+        $best = Select-SurfaceMsi $links $b $entry
+        # Newer models only exist with a newer Windows than that
+        if (-not $best -and $w -ne '2') { $best = Select-SurfaceMsi $links 99999 $entry }
     }
     if (-not $best) {
-        Write-Line '[!] Could not pick a package automatically. Opening the page in the browser.' 'Yellow'
-        Start-Process ('https://www.microsoft.com/download/details.aspx?id=' + $entry.Id)
+        Write-Line '[!] The page has no pack that is surely made for this model and this Windows. Opening it in the browser.' 'Yellow'
+        Open-WrtpLink ('https://www.microsoft.com/download/details.aspx?id=' + $entry.Id)
         return
     }
     Write-Line ''
@@ -730,7 +823,7 @@ function Select-SurfaceFromList {
 }
 
 function Show-SurfaceMenu {
-    $cs = Get-CimInstance Win32_ComputerSystem
+    $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue
     $model = ([string]$cs.Model).Trim()
     $sku = ([string]$cs.SystemSKUNumber).Trim()
     $entry = Get-SurfaceModel $model $sku
@@ -738,7 +831,9 @@ function Show-SurfaceMenu {
         Write-Line ''
         if ($entry) {
             Write-Line ('This device: ' + $model + '   ->   ' + $entry.Name + '  (' + (Get-CpuKind) + ')') 'White'
-        } elseif ($model -match '^Surface') {
+        } elseif (-not $model) {
+            Write-Line 'Windows did not say which device this is. You can still prepare a USB stick for a Surface.' 'Yellow'
+        } elseif ($model -match '^(Microsoft )?Surface') {
             Write-Line ('This device: ' + $model + ' (no dedicated driver pack in the list; use Windows Update)') 'Yellow'
         } else {
             Write-Line ('This device is not a Surface (' + $model + '). You can still prepare a USB stick for one.') 'Gray'
@@ -764,20 +859,23 @@ function Show-SurfaceMenu {
                     if ($dlg.ShowDialog() -eq 'OK') { $msi = $dlg.FileName }
                 } catch { $msi = (Read-Choice 'Path of the .msi file:').Trim('"') }
                 if ($msi -and (Test-Path -LiteralPath $msi)) {
-                    if ($entry) {
-                        $pre = Get-SurfacePrefix $entry
-                        if ((Split-Path -Leaf $msi) -notlike ($pre + '_*')) {
-                            Write-Line ('[!] This file does not look like the pack for ' + $entry.Name + '.') 'Red'
-                            $a = Read-Choice 'Install it anyway? [Y/N]:'
-                            if (-not (Test-Yes $a $false)) { continue }
-                        }
+                    $owner = @(Get-SurfacePackOwner $msi)
+                    if ($owner.Count -gt 0 -and (-not $entry -or @($owner | ForEach-Object { $_.Id }) -notcontains $entry.Id)) {
+                        Write-Line ('[X] This is the pack for ' + (@($owner | ForEach-Object { $_.Name }) -join ' / ') + ', not for this device. It was not installed.') 'Red'
+                        continue
                     }
+                    if ($owner.Count -ne 1) {
+                        Write-Line '[!] The file name does not say for sure which device this pack is for.' 'Yellow'
+                        if (-not (Test-Yes (Read-Choice 'Install it anyway? [y/N]:') $false)) { continue }
+                    }
+                    Write-Line '[!] The pack also updates the firmware. Firmware stays: a restore point does not bring the old one back.' 'Yellow'
+                    if (-not (Test-Yes (Read-Choice ('Install ' + (Split-Path -Leaf $msi) + '? [y/N]:')) $false)) { continue }
                     [void](Install-SurfaceMsi $msi)
                 }
             }
             '4' {
-                if ($entry) { Start-Process ('https://www.microsoft.com/download/details.aspx?id=' + $entry.Id) }
-                else { Start-Process 'https://learn.microsoft.com/surface/manage-surface-driver-and-firmware-updates' }
+                if ($entry) { Open-WrtpLink ('https://www.microsoft.com/download/details.aspx?id=' + $entry.Id) }
+                else { Open-WrtpLink 'https://learn.microsoft.com/surface/manage-surface-driver-and-firmware-updates' }
             }
             '0' { return }
             ''  { return }
@@ -792,14 +890,10 @@ function Show-SurfaceMenu {
 #   Lenovo : Lenovo System Update (tvsu.exe)                    - automatic (Think* models)
 #   Surface: Microsoft driver & firmware .msi for the model    - fully automatic
 #   Others : Windows Update (drivers published by the maker) + the maker's own app / support page
-# Everything comes from the maker's own servers. Logs go to C:\ProgramData\WinRTP\Logs.
+# Everything comes from the maker's own servers. Logs and downloads go to C:\Program Files\WinRTP, where only
+# administrators can change them.
 # ------------------------------------------------------------------
-$OemLogDir = Join-Path $env:ProgramData 'WinRTP\Logs'
-
-function Get-OemLog([string]$name) {
-    New-Item -ItemType Directory -Force -Path $OemLogDir -ErrorAction SilentlyContinue | Out-Null
-    return (Join-Path $OemLogDir ($name + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log'))
-}
+function Get-OemLog([string]$name) { return (Join-Path (Get-WrtpFolder 'Logs') ($name + '-' + (Get-WrtpStamp) + '.log')) }
 
 function Find-FirstFile([string[]]$paths) {
     foreach ($p in $paths) { if ($p -and (Test-Path -LiteralPath $p -PathType Leaf)) { return $p } }
@@ -807,14 +901,16 @@ function Find-FirstFile([string[]]$paths) {
 }
 
 function Install-WingetPackage([string]$id, [string]$source = 'winget') {
-    if (-not (Get-Command winget.exe -ErrorAction SilentlyContinue)) {
+    $winget = Get-WrtpWinget
+    if (-not $winget) {
         Write-Line '[X] Winget (App Installer) is not available on this PC.' 'Red'
+        Add-Outcome $false
         return $false
     }
     Write-Step ('Installing ' + $id + ' from the official source (winget)...')
-    & winget.exe install --id $id --exact --source $source --silent --accept-source-agreements --accept-package-agreements
-    # -1978335189 = already installed / no newer version
-    return ($LASTEXITCODE -eq 0 -or $LASTEXITCODE -eq -1978335189 -or $LASTEXITCODE -eq 1168)
+    # Out-Host: winget's own text must not become part of the answer of this function
+    & $winget install --id $id --exact --source $source --silent --accept-source-agreements --accept-package-agreements | Out-Host
+    return (Add-WingetOutcome $LASTEXITCODE)
 }
 
 # ---------------- Dell ----------------
@@ -827,7 +923,7 @@ $DellCodes = @{
     2006 = 'Advanced Driver Restore is disabled.'; 3000 = 'Dell Client Management Service is not running.'
 }
 function Get-DellCli {
-    return (Find-FirstFile @((Join-Path $env:ProgramFiles 'Dell\CommandUpdate\dcu-cli.exe'), (Join-Path ${env:ProgramFiles(x86)} 'Dell\CommandUpdate\dcu-cli.exe')))
+    return (Find-FirstFile @((Join-Path (Get-SystemFolder 'ProgramFiles') 'Dell\CommandUpdate\dcu-cli.exe'), (Join-Path (Get-SystemFolder 'ProgramFilesX86') 'Dell\CommandUpdate\dcu-cli.exe')))
 }
 function Invoke-DellOfficial([bool]$bios) {
     $cli = Get-DellCli
@@ -835,7 +931,11 @@ function Invoke-DellOfficial([bool]$bios) {
         [void](Install-WingetPackage 'Dell.CommandUpdate.Universal')
         $cli = Get-DellCli
     }
-    if (-not $cli) { Write-Line '[X] Dell Command | Update could not be installed. Opening the Dell drivers page.' 'Red'; return $false }
+    if (-not $cli) {
+        Write-Line '[X] Dell Command | Update could not be installed. Opening the Dell drivers page.' 'Red'
+        Open-WrtpLink 'https://www.dell.com/support/home/'
+        return $false
+    }
     Write-Line ''
     $what = 'drivers, apps'
     if ($bios) { $what = 'drivers, apps, BIOS, firmware' }
@@ -846,14 +946,14 @@ function Invoke-DellOfficial([bool]$bios) {
     if ($c -eq '2') {
         Write-Step 'Downloading and installing the Dell base drivers for this model...'
         & $cli /configure -advancedDriverRestore=enable -silent | Out-Null
-        & $cli /driverInstall -reboot=disable ('-outputLog=' + $log)
+        & $cli /driverInstall -reboot=disable ('-outputLog=' + $log) | Out-Host
     } else {
         $types = 'driver,application,others'
         if ($bios) { $types = 'bios,firmware,driver,application,others' }
         Write-Step 'Dell Command | Update is checking and installing official Dell updates...'
         $args2 = @('/applyUpdates', '-reboot=disable', ('-updateType=' + $types), ('-outputLog=' + $log))
         if ($bios) { $args2 += '-autoSuspendBitLocker=enable' }
-        & $cli @args2
+        & $cli @args2 | Out-Host
     }
     $rc = $LASTEXITCODE
     $msg = $DellCodes[[int]$rc]
@@ -863,7 +963,9 @@ function Invoke-DellOfficial([bool]$bios) {
     Write-Line ('[Dell] ' + $msg) $color
     Write-Line ('       Log: ' + $log) 'DarkGray'
     if ($rc -eq 1) { $script:NeedsRestart = $true }
-    return (@(0, 1, 500) -contains $rc)
+    $ok = (@(0, 1, 500) -contains $rc)
+    Add-Outcome $ok
+    return $ok
 }
 
 # ---------------- HP ----------------
@@ -874,24 +976,36 @@ $HpCodes = @{
     4097 = 'Invalid parameters.'; 4098 = 'No internet connection.'; 4102 = 'TLS 1.2 or higher is required.'
     4104 = 'No reference for this exact Windows version - a generic list was used.'; 8199 = 'A SoftPaq download failed.'; 8200 = 'A SoftPaq extraction failed.'
 }
-function Get-HpiaExe {
-    $cands = @('C:\SWSetup\HPImageAssistant\HPImageAssistant.exe')
-    foreach ($d in @(Get-ChildItem -Path 'C:\SWSetup' -Directory -Filter 'HPImageAssistant*' -ErrorAction SilentlyContinue)) { $cands += (Join-Path $d.FullName 'HPImageAssistant.exe') }
-    return (Find-FirstFile $cands)
+# HP puts it in C:\SWSetup, where every program can change it. WinRTP starts it as administrator, so it keeps
+# a copy of its own in a folder that only administrators can write to.
+function Get-HpiaExe { return (Find-FirstFile @((Join-Path (Get-WrtpPath 'Tools\HPIA') 'HPImageAssistant.exe'))) }
+function Install-Hpia {
+    $winget = Get-WrtpWinget
+    if (-not $winget) { Write-Line '[X] Winget (App Installer) is not available on this PC.' 'Red'; return }
+    Write-Step 'Downloading HP Image Assistant from HP (winget)...'
+    $dl = Get-WrtpFolder ('Downloads\HPIA-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    try {
+        & $winget download --id HP.ImageAssistant --exact --source winget --download-directory $dl --accept-source-agreements --accept-package-agreements | Out-Host
+        $setup = Get-ChildItem -LiteralPath $dl -Filter '*.exe' -File | Select-Object -First 1
+        if (-not $setup) { return }
+        if (-not (Test-Signer $setup.FullName 'HP Inc.')) { Write-Line '[X] The download is not signed by HP, so it was not started.' 'Red'; return }
+        # /s silent, /e extract only, /f folder
+        Start-Process -FilePath $setup.FullName -ArgumentList ('/s /e /f "' + (Get-WrtpFolder 'Tools\HPIA') + '"') -Wait
+    } finally { Remove-Item -LiteralPath $dl -Recurse -Force -ErrorAction SilentlyContinue }
 }
 function Invoke-HPOfficial([bool]$bios, $pc) {
     $exe = Get-HpiaExe
-    if (-not $exe) {
-        [void](Install-WingetPackage 'HP.ImageAssistant')
-        $exe = Get-HpiaExe
+    if (-not $exe) { Install-Hpia; $exe = Get-HpiaExe }
+    if (-not $exe) { Write-Line '[X] HP Image Assistant could not be installed.' 'Red'; Add-Outcome $false; return $false }
+    if (-not (Test-Signer $exe 'HP Inc.')) {
+        Write-Line ('[X] This copy is not signed by HP, so it was not started: ' + $exe) 'Red'
+        Add-Outcome $false
+        return $false
     }
-    if (-not $exe) { Write-Line '[X] HP Image Assistant could not be installed.' 'Red'; return $false }
     $cat = 'Drivers,Software'
     if ($bios) { $cat = 'Drivers,Software,BIOS,Firmware' }
-    $work = Join-Path $env:ProgramData 'WinRTP\HPIA'
-    $report = Join-Path $work 'Report'
-    $dl = Join-Path $work 'SoftPaqs'
-    New-Item -ItemType Directory -Force -Path $report, $dl -ErrorAction SilentlyContinue | Out-Null
+    $report = Get-WrtpFolder 'HPIA\Report'
+    $dl = Get-WrtpFolder 'HPIA\SoftPaqs'
     Write-Step 'HP Image Assistant is analyzing this HP and installing the official SoftPaqs...'
     Write-Line '   A progress window opens; this can take 10-40 minutes.' 'DarkGray'
     $p = Start-Process -FilePath $exe -ArgumentList @('/Operation:Analyze', '/Action:Install', ('/Category:' + $cat), '/Selection:All',
@@ -905,20 +1019,21 @@ function Invoke-HPOfficial([bool]$bios, $pc) {
     Write-Line ('[HP] ' + $msg) $color
     Write-Line ('     Report: ' + $report) 'DarkGray'
     if ($rc -eq 3010) { $script:NeedsRestart = $true }
+    Add-Outcome $ok
     if ($rc -eq 4096) {
         Write-Line '     For HP home models (Pavilion, Envy, Omen, Victus) HP Support Assistant is the official tool.' 'Yellow'
         $a = Read-Choice 'Install HP Support Assistant now? [Y/N]:'
         if (Test-Yes $a $true) {
             if (Install-WingetPackage 'HP.SupportAssistant') { Write-Line '[OK] Open HP Support Assistant from Start > Updates > Check for updates.' 'Green' }
         }
-        Start-Process 'https://support.hp.com/drivers'
+        Open-WrtpLink 'https://support.hp.com/drivers'
     }
     return $ok
 }
 
 # ---------------- Lenovo ----------------
 function Get-LenovoTvsu {
-    return (Find-FirstFile @((Join-Path ${env:ProgramFiles(x86)} 'Lenovo\System Update\tvsu.exe'), (Join-Path $env:ProgramFiles 'Lenovo\System Update\tvsu.exe')))
+    return (Find-FirstFile @((Join-Path (Get-SystemFolder 'ProgramFilesX86') 'Lenovo\System Update\tvsu.exe'), (Join-Path (Get-SystemFolder 'ProgramFiles') 'Lenovo\System Update\tvsu.exe')))
 }
 function Invoke-LenovoOfficial([bool]$bios, $pc) {
     $think = ($pc.Model -match 'Think')
@@ -929,7 +1044,7 @@ function Invoke-LenovoOfficial([bool]$bios, $pc) {
         $c = Read-Choice 'Choose [1/2] (default 1):'
         if ($c -ne '2') {
             if (Install-WingetPackage '9WZDNCRFJ4MV' 'msstore') { Write-Line '[OK] Open Lenovo Vantage > Device > System Update > Check for updates.' 'Green' }
-            Start-Process 'https://pcsupport.lenovo.com/'
+            Open-WrtpLink 'https://pcsupport.lenovo.com/'
             return $true
         }
     }
@@ -939,25 +1054,32 @@ function Invoke-LenovoOfficial([bool]$bios, $pc) {
         [void](Install-WingetPackage 'Lenovo.SystemUpdate')
         $tvsu = Get-LenovoTvsu
     }
-    if (-not $tvsu) { Write-Line '[X] Lenovo System Update could not be installed.' 'Red'; Start-Process 'https://pcsupport.lenovo.com/'; return $false }
+    if (-not $tvsu) { Write-Line '[X] Lenovo System Update could not be installed.' 'Red'; Add-Outcome $false; Open-WrtpLink 'https://pcsupport.lenovo.com/'; return $false }
     # System Update reads the command line from this policy value when started with /CM
     $key = 'HKLM:\SOFTWARE\Policies\Lenovo\System Update\UserSettings\General'
     $types = '1,2'
     $reboots = '3'
     if ($bios) { $types = '1,2,3,4'; $reboots = '1,3,4,5' }
     $cmd = '/CM -search A -action INSTALL -packagetypes ' + $types + ' -includerebootpackages ' + $reboots + ' -noreboot -noicon -nolicense'
-    $old = $null
-    try { $old = (Get-ItemProperty -Path $key -Name AdminCommandLine -ErrorAction Stop).AdminCommandLine } catch { }
-    New-Item -Path $key -Force -ErrorAction SilentlyContinue | Out-Null
-    Set-ItemProperty -Path $key -Name AdminCommandLine -Value $cmd
+    $old = Get-WrtpReg $key 'AdminCommandLine'
+    $new = Get-WrtpFirstMissingKey $key
+    Set-WrtpReg $key 'AdminCommandLine' 'String' $cmd
     Write-Step 'Lenovo System Update is checking and installing official Lenovo updates...'
     if ($bios) { Write-Line '   BIOS/firmware packages can ask to restart: keep the charger connected.' 'Yellow' }
-    $p = Start-Process -FilePath $tvsu -ArgumentList '/CM' -Wait -PassThru
-    # put the policy back the way it was
-    if ($null -eq $old) { Remove-ItemProperty -Path $key -Name AdminCommandLine -ErrorAction SilentlyContinue }
-    else { Set-ItemProperty -Path $key -Name AdminCommandLine -Value $old }
-    Write-Line ('[Lenovo] System Update finished (code ' + $p.ExitCode + '). Its history is in the System Update app.') 'Green'
-    return $true
+    try { $p = Start-Process -FilePath $tvsu -ArgumentList '/CM' -Wait -PassThru }
+    finally {
+        # Put the policy back the way it was. The other values of this key are not touched.
+        if ($old.HasValue) { Set-WrtpReg $key 'AdminCommandLine' $old.Kind $old.Text }
+        else {
+            Remove-WrtpReg $key 'AdminCommandLine'
+            if ($new) { Remove-WrtpEmptyKey $key $new }
+        }
+    }
+    $ok = ($p.ExitCode -eq 0)
+    Add-Outcome $ok
+    if ($ok) { Write-Line '[Lenovo] System Update finished. What it installed is in the history of the System Update app.' 'Green' }
+    else { Write-Line ('[Lenovo] System Update ended with code ' + $p.ExitCode + '. Its log is in the System Update app.') 'Yellow' }
+    return $ok
 }
 
 # ---------------- Other makers (no official command-line tool) ----------------
@@ -985,7 +1107,7 @@ function Invoke-OtherOfficial($pc) {
         Write-Line ('  - The official drivers page: ' + $info[0]) 'Gray'
         if ($pc.Serial) { Write-Line ('    Serial number for the page: ' + $pc.Serial) 'Cyan' }
         $a = Read-Choice 'Open the official drivers page now? [Y/N]:'
-        if (Test-Yes $a $true) { Start-Process $info[0] }
+        if (Test-Yes $a $true) { Open-WrtpLink $info[0] }
     }
     return $true
 }
@@ -1068,19 +1190,22 @@ function Install-VendorTool($opt) {
     if ($opt.Action -eq 'surface') { Show-SurfaceMenu; return }
     if ($opt.Url) {
         Write-Line ('Opening ' + $opt.Url) 'Cyan'
-        Start-Process $opt.Url
+        Open-WrtpLink $opt.Url
         return
     }
-    if (-not (Get-Command winget.exe -ErrorAction SilentlyContinue)) {
-        Write-Line '[X] Winget (App Installer) is not available. Use "Install Core Runtimes" or install App Installer from the Store.' 'Red'
+    $winget = Get-WrtpWinget
+    if (-not $winget) {
+        Write-Line '[X] Winget (App Installer) is not available. Install "App Installer" from the Microsoft Store first.' 'Red'
+        Add-Outcome $false
         return
     }
     Write-Step ('Installing ' + $opt.Name + '...')
-    & winget.exe install --id $opt.Id --exact --source $opt.Src --accept-source-agreements --accept-package-agreements
-    if ($LASTEXITCODE -eq 0) {
+    & $winget install --id $opt.Id --exact --source $opt.Src --accept-source-agreements --accept-package-agreements | Out-Host
+    $code = $LASTEXITCODE
+    if (Add-WingetOutcome $code) {
         Write-Line '[OK] Installed. Open it from the Start menu and run its "Check for updates" / "Scan" option.' 'Green'
     } else {
-        Write-Line ('[!] Winget finished with code ' + $LASTEXITCODE + ' (it may already be installed).') 'Yellow'
+        Write-Line ('[X] Winget could not install it (code ' + $code + ').') 'Red'
     }
 }
 
@@ -1114,10 +1239,19 @@ function Show-VendorMenu($pc) {
     }
 }
 
+# What changed. When Windows could not list the devices, no number is made up.
+function Show-DriverResult($before, [bool]$beforeRead, $after) {
+    if ($beforeRead -and $script:DevicesRead) {
+        Write-Line ('Before: ' + @($before).Count + ' device(s) with problems   ->   Now: ' + @($after).Count) 'White'
+    }
+    Show-Problems $after
+}
+
 # ------------------------------------------------------------------
 # Actions
 # ------------------------------------------------------------------
-$script:NeedsRestart = $false
+# Loaded by the tests: nothing runs
+if ($MyInvocation.InvocationName -eq '.') { return }
 if (-not (Test-IsAdmin)) {
     Write-Line '[!] Not running as Administrator: installing drivers will fail. Start WinRTP as Administrator.' 'Red'
 }
@@ -1138,7 +1272,7 @@ switch ($Action) {
 
     'windows-update' {
         Write-Title 'Driver Center - Windows Update Drivers'
-        [void](Install-WindowsUpdateDrivers $true)
+        [void](Install-WindowsUpdateDrivers)
     }
 
     'vendor' {
@@ -1151,6 +1285,7 @@ switch ($Action) {
     'oem' {
         Write-Title 'Official Drivers for This Laptop'
         $before = @(Get-ProblemDevices)
+        $beforeRead = $script:DevicesRead
         $pc = Get-PCInfo $before
         Show-PCHeader $pc
         Write-Line ''
@@ -1158,13 +1293,11 @@ switch ($Action) {
         [void](Invoke-OfficialDrivers $pc)
         Write-Line ''
         Write-Line 'Last step - Windows Update drivers (fills in anything the maker tool did not cover)' 'Magenta'
-        [void](Install-WindowsUpdateDrivers $true)
+        [void](Install-WindowsUpdateDrivers)
         Invoke-DeviceRescan
         $after = @(Get-ProblemDevices)
         Write-Title 'Result'
-        Write-Line ('Devices with problems - before: ' + $before.Count + '   now: ' + $after.Count) 'White'
-        if ($after.Count -eq 0) { Write-Line '[OK] All devices have drivers.' 'Green' } else { Show-Problems $after }
-        if ($script:NeedsRestart) { Write-Line ''; Write-Line '[!] Restart the PC to finish installing the drivers.' 'Yellow' }
+        Show-DriverResult $before $beforeRead $after
     }
 
     'surface' {
@@ -1175,6 +1308,7 @@ switch ($Action) {
     'folder' {
         Write-Title 'Driver Center - Install Drivers from a Folder / USB'
         $before = @(Get-ProblemDevices)
+        $beforeRead = $script:DevicesRead
         Show-Problems $before
         $folder = Select-DriverFolder $Path
         if ($folder) {
@@ -1182,14 +1316,14 @@ switch ($Action) {
             Invoke-DeviceRescan
             $after = @(Get-ProblemDevices)
             Write-Line ''
-            Write-Line ('Result: ' + ($before.Count - $after.Count) + ' device(s) fixed, ' + $after.Count + ' still need a driver.') 'White'
-            if ($after.Count -gt 0) { Show-Problems $after }
+            Show-DriverResult $before $beforeRead $after
         }
     }
 
     'auto' {
         Write-Title 'Smart Driver Install'
         $before = @(Get-ProblemDevices)
+        $beforeRead = $script:DevicesRead
         $pc = Get-PCInfo $before
         Show-PCHeader $pc
         Write-Line ''
@@ -1197,12 +1331,12 @@ switch ($Action) {
 
         $a = Read-Choice 'Create a restore point first (recommended)? [Y/N]:'
         if (Test-Yes $a $true) {
-            Write-Step 'Creating a restore point...'
-            try {
-                Enable-ComputerRestore -Drive ($env:SystemDrive + '\') -ErrorAction SilentlyContinue
-                Checkpoint-Computer -Description 'WinRTP - before driver install' -RestorePointType 'DEVICE_DRIVER_INSTALL' -ErrorAction Stop
-                Write-Line '   Restore point created.' 'Green'
-            } catch { Write-Line ('   Skipped: ' + $_.Exception.Message) 'DarkYellow' }
+            # The system engine checks that Windows really made it: by itself Windows skips a second one on the same day
+            & ($PSHOME + '\powershell.exe') -NoProfile -ExecutionPolicy Bypass -File (Join-Path (Split-Path -Parent $PSCommandPath) 'WinRTP-System.ps1') -Action create_restore_point | Out-Host
+            if ($LASTEXITCODE -ne 0) {
+                $a = Read-Choice 'There is no new restore point. Install drivers anyway? [y/N]:'
+                if (-not (Test-Yes $a $false)) { exit 2 }
+            }
         }
 
         # 1) drivers Windows already has
@@ -1222,6 +1356,10 @@ switch ($Action) {
         } else {
             foreach ($f in $folders) {
                 if ($now.Count -eq 0) { break }
+                if (Test-FolderToAskAbout $f) {
+                    $a = Read-Choice ('Use the drivers in ' + $f + '? Only if you put them there yourself. [y/N]:')
+                    if (-not (Test-Yes $a $false)) { continue }
+                }
                 [void](Install-FromFolder $f $now $false)
                 Invoke-DeviceRescan
                 $now = @(Get-ProblemDevices)
@@ -1241,25 +1379,21 @@ switch ($Action) {
         # 4) Microsoft Windows Update
         Write-Line ''
         Write-Line 'Step 3 of 3 - Microsoft Windows Update driver catalog' 'Magenta'
-        [void](Install-WindowsUpdateDrivers $true)
+        [void](Install-WindowsUpdateDrivers)
         Invoke-DeviceRescan
         $after = @(Get-ProblemDevices)
 
         Write-Title 'Result'
         Show-PCHeader $pc
         Write-Line ''
-        $fixed = $before.Count - $after.Count
-        if ($fixed -lt 0) { $fixed = 0 }
-        Write-Line ('Before: ' + $before.Count + ' device(s) with problems   ->   Now: ' + $after.Count) 'White'
-        if ($after.Count -eq 0) {
-            Write-Line '[OK] All devices have drivers now.' 'Green'
-        } else {
-            Show-Problems $after
+        Show-DriverResult $before $beforeRead $after
+        if ($after.Count -gt 0) {
             Write-Line 'Some devices still need a driver. The laptop maker''s tool usually has them.' 'Yellow'
             $v = Read-Choice 'Open the manufacturer driver tools now? [Y/N]:'
             if (Test-Yes $v $true) { Show-VendorMenu $pc }
         }
-        if ($script:NeedsRestart) { Write-Line ''; Write-Line '[!] Restart the PC to finish installing the drivers.' 'Yellow' }
     }
 }
-exit 0
+if (-not $script:DevicesRead) { Add-Outcome $false }
+if ($script:NeedsRestart) { Write-Line ''; Write-Line '[!] Restart the PC to finish installing the drivers.' 'Yellow' }
+exit (Get-ExitCode)

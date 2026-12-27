@@ -18,7 +18,7 @@ Brief description of what this PR does.
 
 ## Testing
 
-- [ ] `tests\Test-WinRTP.ps1` passes
+- [ ] `tests\Invoke-AllTests.ps1` passes
 - [ ] `scripts\build-exe.ps1` builds the exe
 - [ ] Manually tested on Windows 11
 - [ ] Manually tested on Windows 10

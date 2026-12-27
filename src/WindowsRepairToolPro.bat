@@ -1,6 +1,20 @@
 @echo off
 
-title Windows Repair Tool Pro ^| Created By Eng / Khaled Shahien
+set "WRTP_VERSION="
+:: Every program can write to the environment, the Documents folder and the folder with "winget" of the person.
+:: Nothing from there may decide what runs here as administrator.
+set "ComSpec=%SystemRoot%\System32\cmd.exe"
+set "PSModulePath=%SystemRoot%\System32\WindowsPowerShell\v1.0\Modules"
+set "NoDefaultCurrentDirectoryInExePath=1"
+:: The name of the file where the window reads how a tool ended: letters a-f and digits only
+for /f "delims=0123456789abcdef" %%R in ("%WINRTP_RESULT%") do set "WINRTP_RESULT="
+set "WRTP_WINGET="
+set "WRTP_DIR=%~dp0"
+for /f "tokens=2,*" %%A in ('reg query "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion" /v ProgramFilesDir 2^>nul ^| findstr REG_SZ') do set "ProgramFiles=%%B"
+:: Files that run as administrator are never put where other programs can change them
+set "WRTP_TMP=%ProgramFiles%\WinRTP\Temp"
+if exist "%~dp0Version.txt" set /p WRTP_VERSION=<"%~dp0Version.txt"
+title Windows Repair Tool Pro %WRTP_VERSION% ^| Created By Eng / Khaled Shahien
 
 :: ====================================================
 :: ANSI COLORS
@@ -32,16 +46,19 @@ set "C_YOUTUBE=https://www.youtube.com/@Khaled-Shahien"
 :: ====================================================
 :: AUTO RUN AS ADMIN
 :: ====================================================
-net session >nul 2>&1
+set "WRTP_SELF=%~f0"
+set "WRTP_ARGS=%*"
+:: fltmc only answers an administrator. "net session" also fails when the Server service is off, and then
+:: this file would start itself again without end.
+fltmc >nul 2>&1
 if %errorLevel% neq 0 (
     echo Requesting Administrator Access...
-    if "%~1"=="" (
-        powershell -Command "Start-Process '%~f0' -Verb RunAs"
-    ) else (
-        powershell -Command "Start-Process '%~f0' -ArgumentList '%*' -Verb RunAs"
-    )
+    powershell -NoProfile -Command "$a = @{ FilePath = $env:WRTP_SELF; Verb = 'RunAs' }; if ($env:WRTP_ARGS) { $a.ArgumentList = $env:WRTP_ARGS }; Start-Process @a"
     exit /b
 )
+:: Programs are looked up in the current folder first, so work from a folder that only Windows can change
+cd /d "%SystemRoot%\System32"
+if not exist "%WRTP_TMP%" mkdir "%WRTP_TMP%" >nul 2>&1
 
 :: ====================================================
 :: WINDOW TRANSPARENCY (optional)
@@ -55,20 +72,24 @@ powershell -NoProfile -Command "$a=[int]$env:WRT_ALPHA; if($a -lt 76 -or $a -gt 
 :: ====================================================
 :: GUI EDITION - DIRECT RUN MODE
 :: Usage: WindowsRepairToolPro.bat --run <function_label> [app_id]
-:: Runs one function, then closes when it returns to any menu.
+:: Runs one function, then closes when it returns to any menu. The exit code tells
+:: the window how it ended: 0 done, 1 failed, 2 cancelled, 3 restart needed,
+:: 4 partly done, 5 nothing was changed, 9 not known.
 :: ====================================================
 if /i "%~1"=="--run" (
     set "WRTP_GUI=1"
+    set "WRTP_RC=9"
     if not "%~3"=="" set "app_id=%~3"
     title WinRTP - %~2 ^| Created By Eng / Khaled Shahien
+    findstr /x /i /l /c:":%~2" "%~f0" >nul || exit 1
     goto %~2
 )
 
 :menu
-if defined WRTP_GUI exit
+if defined WRTP_GUI exit %WRTP_RC%
 cls
 echo %CYAN%====================================================%RESET%
-echo %GREEN%            Windows Repair Tool Pro v2.2%RESET%
+echo %GREEN%            Windows Repair Tool Pro v%WRTP_VERSION%%RESET%
 echo %YELLOW%        Created By Eng / Khaled Shahien%RESET%
 echo %CYAN%====================================================%RESET%
 echo.
@@ -88,10 +109,12 @@ echo %WHITE%[11]%RESET% Windows ^& Office Licensing
 echo %WHITE%[12]%RESET% Laptop Test (screen, keyboard, battery, ports...)
 echo %WHITE%[13]%RESET% Technician Tools (health report, startup, speed test...) %YELLOW%[NEW]%RESET%
 echo.
+echo %CYAN%[U]%RESET% %CYAN%Undo a change%RESET%
 echo %WHITE%[A]%RESET% About ^& Contact
 echo %RED%[E]%RESET% Exit
 echo.
 echo %CYAN%----------------------------------------------------%RESET%
+set "choice="
 set /p choice=%YELLOW%Enter your choice: %RESET%
 
 if "%choice%"=="0" goto create_restore_point
@@ -109,6 +132,7 @@ if "%choice%"=="11" goto menu_windows_office
 if "%choice%"=="12" goto laptop_test
 if "%choice%"=="13" goto menu_techtools
 
+if /i "%choice%"=="u" goto undo
 if /i "%choice%"=="a" goto about
 if /i "%choice%"=="g" goto open_gui
 if /i "%choice%"=="e" exit
@@ -118,7 +142,7 @@ goto menu
 :: SUB-MENUS
 :: ====================================================
 :menu_optimize
-if defined WRTP_GUI exit
+if defined WRTP_GUI exit %WRTP_RC%
 cls
 echo %CYAN%====================================================%RESET%
 echo %GREEN%                    Optimize OS%RESET%
@@ -130,9 +154,9 @@ echo %WHITE%[3]%RESET% Clean Old Windows Updates (Windows.old)
 echo %WHITE%[4]%RESET% Clean Crash Dumps Files
 echo %WHITE%[5]%RESET% SFC Check ^& Repair
 echo %WHITE%[6]%RESET% Clean Temporary ^& Junk Files
-echo %WHITE%[7]%RESET% Optimize Internet ^& DNS
+echo %WHITE%[7]%RESET% Fix the Internet Connection
 echo %WHITE%[8]%RESET% Clear Event Viewer Logs
-echo %WHITE%[9]%RESET% Clear Error Logs ^& Crash Reports
+echo %WHITE%[9]%RESET% Clear Delivery Optimization Cache
 echo %WHITE%[10]%RESET% Clear GPU Cache (NVIDIA ^& AMD)
 echo %WHITE%[11]%RESET% Deep RAM Optimizer (via RAMMap)
 echo.
@@ -140,6 +164,7 @@ echo %CYAN%----------------------------------------------------%RESET%
 echo %GREEN%[12]%RESET% %GREEN%Smart Quick Repair ^& Cleanup (1, 5, 6)%RESET%
 echo %RED%[0]%RESET% Back to Main Menu
 echo.
+set "opt_choice="
 set /p opt_choice=%YELLOW%Enter your choice: %RESET%
 
 if "%opt_choice%"=="1" goto dism
@@ -158,14 +183,14 @@ if "%opt_choice%"=="0" goto menu
 goto menu_optimize
 
 :menu_disk
-if defined WRTP_GUI exit
+if defined WRTP_GUI exit %WRTP_RC%
 cls
 echo %CYAN%====================================================%RESET%
 echo %GREEN%                   Disk Tools%RESET%
 echo %CYAN%====================================================%RESET%
 echo.
-echo %WHITE%[1]%RESET% Schedule CHKDSK Scan
-echo %WHITE%[2]%RESET% Stop Scheduled CHKDSK Scan
+echo %WHITE%[1]%RESET% Check a Drive for Errors (CHKDSK)
+echo %WHITE%[2]%RESET% Cancel a Planned Drive Check
 echo %WHITE%[3]%RESET% Smart Disk Optimization (Defrag / TRIM)
 echo %WHITE%[4]%RESET% Check Disk Health (S.M.A.R.T Status)
 echo %WHITE%[5]%RESET% View Disk Storage Information
@@ -175,6 +200,7 @@ echo %WHITE%[8]%RESET% USB/Drive Virus Rescue (Unhide Files)
 echo %WHITE%[9]%RESET% USB Write Protection Fixer (Deep Fix)
 echo %RED%[0]%RESET% Back to Main Menu
 echo.
+set "disk_choice="
 set /p disk_choice=%YELLOW%Enter your choice: %RESET%
 
 if "%disk_choice%"=="1" goto chkdsk
@@ -190,7 +216,7 @@ if "%disk_choice%"=="0" goto menu
 goto menu_disk
 
 :menu_advanced
-if defined WRTP_GUI exit
+if defined WRTP_GUI exit %WRTP_RC%
 cls
 echo %CYAN%====================================================%RESET%
 echo %GREEN%                 Advanced Tools%RESET%
@@ -207,7 +233,7 @@ echo %WHITE%[8]%RESET% Debloat Windows (Remove Junk)
 echo %WHITE%[9]%RESET% Show WI-FI Passwords
 echo %RED%[10]%RESET% %RED%Disable Windows Update%RESET%
 echo %GREEN%[11]%RESET% %GREEN%Enable Windows Update%RESET%
-echo %WHITE%[12]%RESET% Change Internet DNS (Gaming)
+echo %WHITE%[12]%RESET% Change DNS Servers
 echo %WHITE%[13]%RESET% Clean Gamers Cache (Steam, EA..)
 echo %WHITE%[14]%RESET% Extract Original Windows Key (OEM)
 echo %WHITE%[15]%RESET% Context Menu Manager (Right-Click Tools)
@@ -218,6 +244,7 @@ echo.
 echo %RED%[0]%RESET% Back to Main Menu
 echo.
 echo %CYAN%----------------------------------------------------%RESET%
+set "adv_choice="
 set /p adv_choice=%YELLOW%Enter your choice: %RESET%
 
 if "%adv_choice%"=="1" goto ultimate_perf
@@ -242,7 +269,7 @@ if "%adv_choice%"=="0" goto menu
 goto menu_advanced
 
 :menu_repair
-if defined WRTP_GUI exit
+if defined WRTP_GUI exit %WRTP_RC%
 cls
 echo %CYAN%====================================================%RESET%
 echo %GREEN%                   Repair OS%RESET%
@@ -261,6 +288,7 @@ echo.
 echo %RED%[0]%RESET% Back to Main Menu
 echo.
 echo %CYAN%----------------------------------------------------%RESET%
+set "rep_choice="
 set /p rep_choice=%YELLOW%Enter your choice: %RESET%
 
 if "%rep_choice%"=="1" goto winupdate
@@ -276,7 +304,7 @@ if "%rep_choice%"=="0" goto menu
 goto menu_repair
 
 :menu_security
-if defined WRTP_GUI exit
+if defined WRTP_GUI exit %WRTP_RC%
 cls
 echo %CYAN%====================================================%RESET%
 echo %GREEN%               Security ^& Privacy%RESET%
@@ -290,11 +318,12 @@ echo %WHITE%[5]%RESET% Deep Repair Windows Defender
 echo %WHITE%[6]%RESET% Reset Windows Firewall
 echo %WHITE%[7]%RESET% Reset Hosts File (Fix Network)
 echo %RED%[8]%RESET% %RED%Disable Windows Telemetry%RESET%
-echo %GREEN%[9]%RESET% %GREEN%Enable Windows Telemetry%RESET%
+echo %GREEN%[9]%RESET% %GREEN%Put the Telemetry Settings Back%RESET%
 echo.
 echo %RED%[0]%RESET% Back to Main Menu
 echo.
 echo %CYAN%----------------------------------------------------%RESET%
+set "sec_choice="
 set /p sec_choice=%YELLOW%Enter your choice: %RESET%
 
 if "%sec_choice%"=="1" goto quickscan
@@ -310,7 +339,7 @@ if "%sec_choice%"=="0" goto menu
 goto menu_security
 
 :menu_drivers
-if defined WRTP_GUI exit
+if defined WRTP_GUI exit %WRTP_RC%
 cls
 echo %CYAN%====================================================%RESET%
 echo %GREEN%                 Drivers Manager%RESET%
@@ -328,6 +357,7 @@ echo %WHITE%[9]%RESET% Microsoft Surface Driver ^& Firmware Pack
 echo %GREEN%[10]%RESET% %GREEN%Official Drivers for This Laptop (Dell, HP, Lenovo, Surface, Acer, Toshiba...)%RESET%
 echo %RED%[0]%RESET% Back to Main Menu
 echo.
+set "drv_choice="
 set /p drv_choice=%YELLOW%Enter your choice: %RESET%
 if "%drv_choice%"=="1" goto driver_updater
 if "%drv_choice%"=="2" goto backup_drivers
@@ -343,7 +373,7 @@ if "%drv_choice%"=="0" goto menu
 goto menu_drivers
 
 :menu_maintenance
-if defined WRTP_GUI exit
+if defined WRTP_GUI exit %WRTP_RC%
 cls
 echo %CYAN%====================================================%RESET%
 echo %GREEN%             Windows Maintenance Tools%RESET%
@@ -368,6 +398,7 @@ echo.
 echo %RED%[0]%RESET% Back to Main Menu
 echo.
 echo %CYAN%----------------------------------------------------%RESET%
+set "maintenance_choice="
 set /p maintenance_choice=%YELLOW%Enter your choice: %RESET%
 
 if "%maintenance_choice%"=="1" goto open_taskmgr
@@ -404,7 +435,7 @@ if "%maintenance_choice%"=="0" goto menu
 goto menu_maintenance
 
 :menu_users
-if defined WRTP_GUI exit
+if defined WRTP_GUI exit %WRTP_RC%
 cls
 echo %CYAN%====================================================%RESET%
 echo %GREEN%               User Accounts Manager%RESET%
@@ -416,7 +447,7 @@ echo %YELLOW%[3]%RESET% %YELLOW%Rename User Account (Change Username)%RESET%
 echo %WHITE%[4]%RESET% Change Existing User Password
 echo %WHITE%[5]%RESET% Grant Administrator Privileges
 echo %WHITE%[6]%RESET% Revoke Administrator Privileges (Demote to Standard)
-echo %WHITE%[7]%RESET% Hide Account from Login Screen (Secret Account)
+echo %WHITE%[7]%RESET% Hide Account from Login Screen
 echo %WHITE%[8]%RESET% Show Hidden Account on Login Screen
 echo %WHITE%[9]%RESET% Freeze / Unfreeze User Account (Disable/Enable)
 echo %WHITE%[10]%RESET% Toggle Built-in Administrator (Enable/Disable)
@@ -424,6 +455,7 @@ echo %WHITE%[11]%RESET% View Detailed User Information
 echo %RED%[0]%RESET% Back to Main Menu
 echo.
 echo %CYAN%----------------------------------------------------%RESET%
+set "usr_choice="
 set /p usr_choice=%YELLOW%Enter your choice: %RESET%
 
 if "%usr_choice%"=="1" goto add_user
@@ -441,32 +473,33 @@ if "%usr_choice%"=="0" goto menu
 goto menu_users
 
 :menu_tweaks
-if defined WRTP_GUI exit
+if defined WRTP_GUI exit %WRTP_RC%
 cls
 echo %CYAN%====================================================%RESET%
 echo %YELLOW%          Windows Tweaks (Performance ^& UI)%RESET%
 echo %CYAN%====================================================%RESET%
 echo.
-echo %WHITE%[1]%RESET% Reduce Menu Show Delay (Snappy UI)
+echo %WHITE%[1]%RESET% Reduce Menu Show Delay
 echo %WHITE%[2]%RESET% Restore Classic Right-Click Menu (Windows 11)
-echo %WHITE%[3]%RESET% Disable Lock Screen (Fast Boot to Password)
+echo %WHITE%[3]%RESET% Disable Lock Screen
 echo %WHITE%[4]%RESET% Disable Visual Effects (Adjust for Best Performance)
 echo %WHITE%[5]%RESET% Disable Sticky Keys (No Popups While Gaming)
-echo %WHITE%[6]%RESET% Disable Network Throttling (Lower Ping)
-echo %WHITE%[7]%RESET% Disable Bing Search in Start Menu (Fast Search)
-echo %WHITE%[8]%RESET% Disable SysMain/Superfetch (Fix 100%% Disk Usage)
-echo %WHITE%[9]%RESET% Disable Game DVR / Xbox Game Bar (Fix Stuttering)
-echo %WHITE%[10]%RESET% Disable Mouse Acceleration (Raw Aim Input for Gamers)
-echo %WHITE%[11]%RESET% Disable Hibernation (Free up C: Drive Space)
-echo %WHITE%[12]%RESET% Disable VBS / Memory Integrity (Win 11 FPS Boost)
+echo %WHITE%[6]%RESET% Disable Network Throttling
+echo %WHITE%[7]%RESET% Disable Bing Search in Start Menu
+echo %WHITE%[8]%RESET% Disable SysMain/Superfetch
+echo %WHITE%[9]%RESET% Disable Game DVR / Xbox Game Bar
+echo %WHITE%[10]%RESET% Disable Mouse Acceleration
+echo %WHITE%[11]%RESET% Disable Hibernation (Frees Drive Space)
+echo %WHITE%[12]%RESET% Disable Memory Integrity (Lowers Protection)
 echo %WHITE%[13]%RESET% Enable Ultimate Performance Power Plan
-echo %WHITE%[14]%RESET% Disable P2P Windows Updates (Save Bandwidth ^& Lower Ping)
+echo %WHITE%[14]%RESET% Disable P2P Windows Updates (Saves Bandwidth)
 echo %CYAN%----------------------------------------------------%RESET%
-echo %GREEN%[15]%RESET% %GREEN%Apply ALL Tweaks (Recommended for Gamers)%RESET%
-echo %RED%[16]%RESET% %RED%Restore Windows Defaults (Undo All Tweaks)%RESET%
+echo %GREEN%[15]%RESET% %GREEN%Apply All Safe Tweaks%RESET%
+echo %RED%[16]%RESET% %RED%Turn All Tweaks Off%RESET%
 echo.
 echo %RED%[0]%RESET% Back to Main Menu
 echo.
+set "tweak_choice="
 set /p tweak_choice=%YELLOW%Enter your choice: %RESET%
 
 if "%tweak_choice%"=="1" goto tweak_menu_delay
@@ -489,7 +522,7 @@ if "%tweak_choice%"=="0" goto menu
 goto menu_tweaks
 
 :menu_windows_office
-if defined WRTP_GUI exit
+if defined WRTP_GUI exit %WRTP_RC%
 cls
 echo %CYAN%====================================================%RESET%
 echo %GREEN%              Windows ^& Office Licensing%RESET%
@@ -524,707 +557,89 @@ goto menu_windows_office
 
 :: --- FUNCTIONS ---
 
-:dism
+:: ----------------------------------------------------
+:: Everything that changes Windows (engine: WinRTP-System.ps1 next to this file)
+:: It asks first, checks the result and remembers how to undo it.
+:: ----------------------------------------------------
+:run_system
 cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%       Windows Image Health Check ^& Repair%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-echo %WHITE%WinRTP will scan Windows before attempting any repair.%RESET%
-echo.
-
-echo %CYAN%[1/3] Running DISM CheckHealth...%RESET%
-echo.
-
-DISM /Online /Cleanup-Image /CheckHealth
-
-if errorlevel 1 (
-    echo.
-    echo %RED%[X] DISM CheckHealth failed.%RESET%
-    echo %YELLOW%Check DISM.log for more information.%RESET%
-    echo.
+if not exist "%~dp0WinRTP-System.ps1" (
+    echo %RED%[X] WinRTP-System.ps1 was not found next to this file.%RESET%
+    set "WRTP_RC=1"
     call :safe_pause
-    goto menu_optimize
+    goto :eof
 )
-
-echo.
-echo %GREEN%[OK] Quick health check completed.%RESET%
-echo.
-
-echo %CYAN%[2/3] Running DISM ScanHealth...%RESET%
-echo %WHITE%This scan may take several minutes...%RESET%
-echo.
-
-DISM /Online /Cleanup-Image /ScanHealth
-
-if errorlevel 1 (
-    echo.
-    echo %RED%[X] DISM ScanHealth failed.%RESET%
-    echo %YELLOW%Check DISM.log for more information.%RESET%
-    echo.
-    call :safe_pause
-    goto menu_optimize
-)
-
-echo.
-echo %GREEN%[OK] Deep health scan completed.%RESET%
-echo.
-
-set "IMAGE_HEALTH="
-
-for /f "usebackq delims=" %%H in (`powershell.exe -NoProfile -Command ^
-    "$r = Repair-WindowsImage -Online -CheckHealth -ErrorAction SilentlyContinue; if($r){$r.ImageHealthState}"`) do (
-    set "IMAGE_HEALTH=%%H"
-)
-
-if /I "%IMAGE_HEALTH%"=="Healthy" (
-    echo %CYAN%====================================================%RESET%
-    echo %GREEN%             Windows Image is Healthy%RESET%
-    echo %CYAN%====================================================%RESET%
-    echo.
-    echo %GREEN%[OK] No component store corruption was detected.%RESET%
-    echo %WHITE%RestoreHealth is not required.%RESET%
-    echo.
-    call :safe_pause
-    goto menu_optimize
-)
-
-if /I "%IMAGE_HEALTH%"=="Repairable" (
-    echo %YELLOW%[!] Component store corruption was detected.%RESET%
-    echo %WHITE%WinRTP will now start RestoreHealth automatically.%RESET%
-    echo.
-    echo %CYAN%[3/3] Running DISM RestoreHealth...%RESET%
-    echo.
-
-    DISM /Online /Cleanup-Image /RestoreHealth
-
-    if errorlevel 1 (
-        echo.
-        echo %RED%[X] DISM RestoreHealth failed.%RESET%
-        echo %YELLOW%Windows could not complete the repair.%RESET%
-        echo %WHITE%Check C:\Windows\Logs\DISM\dism.log for details.%RESET%
-        echo.
-        call :safe_pause
-        goto menu_optimize
-    )
-
-    echo.
-    echo %GREEN%[OK] Windows image repair completed successfully.%RESET%
-    echo.
-    echo %WHITE%Running final health verification...%RESET%
-    echo.
-
-    DISM /Online /Cleanup-Image /CheckHealth
-
-    set "FINAL_HEALTH="
-    for /f "usebackq delims=" %%H in (`powershell.exe -NoProfile -Command "$r = Repair-WindowsImage -Online -CheckHealth -ErrorAction SilentlyContinue; if($r){$r.ImageHealthState}"`) do (
-        set "FINAL_HEALTH=%%H"
-    )
-
-    echo.
-    if /I "%FINAL_HEALTH%"=="Healthy" (
-        echo %GREEN%[OK] Repair verified: Windows image is now Healthy.%RESET%
-    ) else (
-        echo %YELLOW%[!] Repair finished, but the image may still need attention.%RESET%
-        echo %WHITE%Check C:\Windows\Logs\DISM\dism.log for details.%RESET%
-    )
-    echo.
-    call :safe_pause
-    goto menu_optimize
-)
-
-if /I "%IMAGE_HEALTH%"=="NonRepairable" (
-    echo %CYAN%====================================================%RESET%
-    echo %RED%          Windows Image Cannot Be Repaired%RESET%
-    echo %CYAN%====================================================%RESET%
-    echo.
-    echo %RED%[X] Severe component store corruption was detected.%RESET%
-    echo %YELLOW%DISM reports that the image is non-repairable.%RESET%
-    echo.
-    echo %WHITE%RestoreHealth will NOT be started automatically.%RESET%
-    echo %WHITE%You may need a Windows repair install or another repair source.%RESET%
-    echo.
-    call :safe_pause
-    goto menu_optimize
-)
-
-echo %YELLOW%[!] WinRTP could not determine the Windows image health state.%RESET%
-echo %WHITE%No automatic repair was started for safety.%RESET%
-echo.
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0WinRTP-System.ps1" -Action %~1
+set "WRTP_RC=%errorlevel%"
 call :safe_pause
+goto :eof
+
+:undo
+call :run_system undo
+goto menu
+
+:dism
+call :run_system dism
 goto menu_optimize
 
 :comp_cleanup
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%      Component Store Cleanup (Deep Repair)%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%Cleaning component store to free up space...%RESET%
-echo.
-DISM /Online /Cleanup-Image /StartComponentCleanup
-echo.
-echo %GREEN%[OK] Cleanup Completed Successfully.%RESET%
-call :safe_pause
+call :run_system comp_cleanup
 goto menu_optimize
 
 :clean_updates
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%         Cleaning up old Windows Updates%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%This process might take a long time. Please wait...%RESET%
-echo.
-DISM /online /Cleanup-Image /StartComponentCleanup /ResetBase
-
-if exist "C:\Windows.old" (
-    echo %YELLOW%Removing Windows.old folder...%RESET%
-    rd /s /q "C:\Windows.old"
-)
-
-echo %GREEN%[OK] Updates Cleanup Completed Successfully.%RESET%
-echo.
-call :safe_pause
+call :run_system clean_updates
 goto menu_optimize
 
 :clean_dumps
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%       Cleaning Crash Dumps and Error Logs%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%Scanning and deleting system dump files...%RESET%
-echo.
-del /f /q /s "%systemroot%\Minidump\*"
-del /f /q /s "%systemroot%\MEMORY.DMP" 
-del /f /q "%systemroot%\Logs\CBS\*.cab"
-echo %GREEN%[OK] Crash Dumps and System Logs cleaned!%RESET%
-call :safe_pause
+call :run_system clean_dumps
 goto menu_optimize
 
 :sfc
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%             Smart SFC Check ^& Repair%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-echo %WHITE%WinRTP will check Windows system files first.%RESET%
-echo %WHITE%Repair will only start if problems are detected.%RESET%
-echo.
-
-echo %CYAN%[1/2] Checking Windows system files...%RESET%
-echo %WHITE%No changes will be made during this scan.%RESET%
-echo.
-
-sfc /verifyonly
-
-set "SFC_STATE=30"
-
-powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Add-Type -TypeDefinition 'using System; using System.Text; using System.Runtime.InteropServices; public static class WinRTPConsole { [StructLayout(LayoutKind.Sequential)] public struct COORD { public short X; public short Y; } [StructLayout(LayoutKind.Sequential)] public struct SMALL_RECT { public short Left; public short Top; public short Right; public short Bottom; } [StructLayout(LayoutKind.Sequential)] public struct INFO { public COORD dwSize; public COORD dwCursorPosition; public short wAttributes; public SMALL_RECT srWindow; public COORD dwMaximumWindowSize; } [DllImport(\"kernel32.dll\")] public static extern IntPtr GetStdHandle(int n); [DllImport(\"kernel32.dll\")] public static extern bool GetConsoleScreenBufferInfo(IntPtr h, out INFO i); [DllImport(\"kernel32.dll\", CharSet=CharSet.Unicode)] public static extern bool ReadConsoleOutputCharacter(IntPtr h, StringBuilder b, uint len, COORD c, out uint n); }'; $h=[WinRTPConsole]::GetStdHandle(-11); $i=New-Object WinRTPConsole+INFO; if(-not [WinRTPConsole]::GetConsoleScreenBufferInfo($h,[ref]$i)){exit 30}; $w=[int]$i.dwSize.X; $y=[int]$i.dwCursorPosition.Y; $start=[Math]::Max(0,$y-40); $len=($y-$start+1)*$w; $b=New-Object System.Text.StringBuilder $len; $c=New-Object WinRTPConsole+COORD; $c.X=0; $c.Y=[int16]$start; [uint32]$read=0; if(-not [WinRTPConsole]::ReadConsoleOutputCharacter($h,$b,[uint32]$len,$c,[ref]$read)){exit 30}; $t=$b.ToString(); if($t -match 'Windows Resource Protection did not find any integrity violations'){exit 10}else{exit 20}"
-
-set "SFC_STATE=%ERRORLEVEL%"
-
-echo.
-echo %WHITE%Analyzing scan result...%RESET%
-echo.
-
-if "%SFC_STATE%"=="10" goto smart_sfc_healthy
-goto smart_sfc_repair
-
-
-:smart_sfc_healthy
-echo %CYAN%====================================================%RESET%
-echo %GREEN%              System Files Are Healthy%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-echo %GREEN%[OK] No integrity violations were detected.%RESET%
-echo %WHITE%SFC /Scannow is not required.%RESET%
-echo.
-call :safe_pause
-goto menu_optimize
-
-
-:smart_sfc_repair
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%          Integrity Violations Detected%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-echo %YELLOW%[!] The verification result was not clean.%RESET%
-echo %WHITE%WinRTP will now start SFC /Scannow automatically.%RESET%
-echo.
-echo %CYAN%[2/2] Running SFC /Scannow...%RESET%
-echo %WHITE%Please wait. This process may take several minutes.%RESET%
-echo.
-
-sfc /scannow
-
-echo.
-echo %CYAN%====================================================%RESET%
-echo %GREEN%              SFC /Scannow Finished%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-echo %WHITE%Review the Windows Resource Protection result shown above.%RESET%
-echo.
-call :safe_pause
+call :run_system sfc
 goto menu_optimize
 
 :clean
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%        Smart Clean: Temporary ^& Junk Files%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-
-for /f "usebackq delims=" %%F in (`powershell -NoProfile -Command "(Get-PSDrive -Name $env:systemdrive.Substring(0,1)).Free"`) do set "SPACE_BEFORE=%%F"
-
-echo %WHITE%Cleaning temporary and junk files, please wait...%RESET%
-echo.
-
-del /q /f /s "C:\Windows\Prefetch\*" >nul 2>&1
-del /q /f /s "C:\Windows\Temp\*" >nul 2>&1
-for /d %%p in ("C:\Windows\Temp\*") do rmdir /s /q "%%p" >nul 2>&1
-
-del /q /f /s "%temp%\*" >nul 2>&1
-for /d %%p in ("%temp%\*") do rmdir /s /q "%%p" >nul 2>&1
-
-del /q /f /s "%systemdrive%\Windows.old\*" >nul 2>&1
-rmdir /s /q "%systemdrive%\Windows.old" >nul 2>&1
-
-del /q /f /s "%LOCALAPPDATA%\Microsoft\Windows\INetCache\*" >nul 2>&1
-del /q /f /s "%LOCALAPPDATA%\Microsoft\Windows\WER\*" >nul 2>&1
-del /q /f /s "%LOCALAPPDATA%\CrashDumps\*" >nul 2>&1
-del /q /f /s "%windir%\Logs\CBS\*" >nul 2>&1
-del /q /f /s "%windir%\SoftwareDistribution\Download\*" >nul 2>&1
-
-cleanmgr /sagerun:1 >nul 2>&1
-
-for /f "usebackq delims=" %%F in (`powershell -NoProfile -Command "(Get-PSDrive -Name $env:systemdrive.Substring(0,1)).Free"`) do set "SPACE_AFTER=%%F"
-
-for /f "usebackq delims=" %%R in (`powershell -NoProfile -Command "'{0:N2}' -f (([Int64]%SPACE_AFTER% - [Int64]%SPACE_BEFORE%) / 1GB)"`) do set "FREED_GB=%%R"
-for /f "usebackq delims=" %%R in (`powershell -NoProfile -Command "'{0:N2}' -f ([Int64]%SPACE_AFTER% / 1GB)"`) do set "REMAINING_GB=%%R"
-
-echo.
-echo %CYAN%====================================================%RESET%
-echo %GREEN%              Cleaning Completed Successfully%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-echo %WHITE%Space freed:%RESET%     %GREEN%%FREED_GB% GB%RESET%
-echo %WHITE%Remaining free space on %systemdrive%%RESET%  %CYAN%%REMAINING_GB% GB%RESET%
-echo.
-call :safe_pause
+call :run_system clean
 goto menu_optimize
 
 :internet
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%             Optimizing Internet ^& DNS%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%Flushing DNS and resetting network adapters...%RESET%
-echo.
-ipconfig /flushdns
-ipconfig /release
-ipconfig /renew
-netsh winsock reset
-netsh int ip reset
-echo %GREEN%[OK] Internet and DNS Optimized Successfully!%RESET%
-call :safe_pause
+call :run_system internet
 goto menu_optimize
 
 :clean_events
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%             Clearing Event Viewer Logs%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%Emptying Windows activity logs to free up space...%RESET%
-echo.
-for /F "tokens=*" %%1 in ('wevtutil.exe el') DO wevtutil.exe cl "%%1"
-echo %GREEN%[OK] All Event Logs Cleared Successfully!%RESET%
-call :safe_pause
+call :run_system clean_events
 goto menu_optimize
 
 :clean_delivery
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%          Clearing Delivery Optimization Cache%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%Deleting shared update files to save disk space...%RESET%
-echo.
-del /q /f /s "C:\Windows\SoftwareDistribution\DeliveryOptimization\*"
-echo %GREEN%[OK] Delivery Optimization Cache Cleaned Successfully!%RESET%
-call :safe_pause
+call :run_system clean_delivery
 goto menu_optimize
 
 :clear_gpu_cache
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%       GPU Shader Cache Cleaner (NVIDIA ^& AMD)%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%Clearing GPU cache can fix stuttering and graphical glitches.%RESET%
-echo %RED%Note:%WHITE% Games might take slightly longer to load the FIRST time after this.%RESET%
-echo.
-
-echo %YELLOW%[1] Cleaning NVIDIA Cache...%RESET%
-del /q /s /f "%LocalAppData%\NVIDIA\DXCache\*" >nul 2>&1
-del /q /s /f "%LocalAppData%\NVIDIA\GLCache\*" >nul 2>&1
-del /q /s /f "%LocalAppData%\NVIDIA Corporation\NV_Cache\*" >nul 2>&1
-del /q /s /f "%ProgramData%\NVIDIA Corporation\NV_Cache\*" >nul 2>&1
-
-echo %YELLOW%[2] Cleaning AMD Cache...%RESET%
-del /q /s /f "%LocalAppData%\AMD\DxCache\*" >nul 2>&1
-del /q /s /f "%LocalAppData%\AMD\GLCache\*" >nul 2>&1
-
-echo %YELLOW%[3] Cleaning Windows DirectX Shader Cache...%RESET%
-del /q /s /f "%LocalAppData%\D3DSCache\*" >nul 2>&1
-
-echo.
-echo %GREEN%[OK] GPU Cache Cleared Successfully!%RESET%
-echo %WHITE%(Note: Some files in use by the system were automatically skipped)%RESET%
-echo.
-call :safe_pause
+call :run_system clear_gpu_cache
 goto menu_optimize
 
 :rammap_optimizer
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%     Deep RAM Optimizer (Sysinternals RAMMap)%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-
-set "RAMMAP_DIR=C:\WinRTP"
-set "RAMMAP_EXE=%RAMMAP_DIR%\rammap64.exe"
-
-if not exist "%RAMMAP_EXE%" (
-    echo %WHITE%RAMMap tool is not found on your system.%RESET%
-    echo %YELLOW%Creating folder and downloading RAMMap...%RESET%
-
-    if not exist "%RAMMAP_DIR%" mkdir "%RAMMAP_DIR%"
-
-    curl -s -L -o "%RAMMAP_EXE%" "https://live.sysinternals.com/rammap64.exe"
-
-    if exist "%RAMMAP_EXE%" (
-        echo %GREEN%[OK] RAMMap downloaded successfully!%RESET%
-    ) else (
-        echo %RED%[X] Download failed. Check internet connection.%RESET%
-        call :safe_pause
-        goto menu_optimize
-    )
-    echo.
-)
-
-:rammap_menu
-cls
-echo %WHITE%Please choose an optimization method:%RESET%
-echo %CYAN%----------------------------------------------------%RESET%
-echo %GREEN%[1]%RESET% Empty Standby List (Frees up cached memory)
-echo %GREEN%[2]%RESET% Empty Working Sets (Forces apps to release memory)
-echo %GREEN%[3]%RESET% Do Both (Maximum RAM Cleanup)
-echo %CYAN%----------------------------------------------------%RESET%
-echo %YELLOW%[4]%RESET% %YELLOW%Enable Auto-RAM Cleanup (Runs Silently Every 1 Hour)%RESET%
-echo %RED%[5]%RESET% %RED%Disable Auto-RAM Cleanup%RESET%
-echo %CYAN%----------------------------------------------------%RESET%
-echo %RED%[0]%RESET% Back to Optimize Menu
-echo.
-set /p "ram_choice=%YELLOW%Enter your choice: %RESET%"
-
-if "%ram_choice%"=="0" goto menu_optimize
-
-if "%ram_choice%"=="1" (
-    echo.
-    echo %YELLOW%Emptying Standby List...%RESET%
-    "C:\WinRTP\rammap64.exe" -accepteula -Et
-    echo %GREEN%[OK] Standby List Emptied Successfully!%RESET%
-    call :safe_pause
-    goto rammap_menu
-)
-
-if "%ram_choice%"=="2" (
-    echo.
-    echo %YELLOW%Emptying Working Sets...%RESET%
-    "C:\WinRTP\rammap64.exe" -accepteula -Ew
-    echo %GREEN%[OK] Working Sets Emptied Successfully!%RESET%
-    call :safe_pause
-    goto rammap_menu
-)
-
-if "%ram_choice%"=="3" (
-    echo.
-    echo %YELLOW%Running full cleanup...%RESET%
-    "C:\WinRTP\rammap64.exe" -accepteula -Ew
-    "C:\WinRTP\rammap64.exe" -accepteula -Et
-    echo %GREEN%[OK] Full cleanup completed!%RESET%
-    call :safe_pause
-    goto rammap_menu
-)
-
-if "%ram_choice%"=="4" (
-    echo.
-    echo %YELLOW%Creating Silent Auto-Cleaner Script...%RESET%
-    
-    echo @echo off > "C:\WinRTP\AutoRAMClean.bat"
-    echo "C:\WinRTP\rammap64.exe" -accepteula -Et >> "C:\WinRTP\AutoRAMClean.bat"
-    echo "C:\WinRTP\rammap64.exe" -accepteula -Ew >> "C:\WinRTP\AutoRAMClean.bat"
-    
-    echo %YELLOW%Scheduling Task in Windows...%RESET%
-	
-    schtasks /create /tn "WinRTP_AutoRAM" /tr "C:\WinRTP\AutoRAMClean.bat" /sc hourly /mo 1 /ru SYSTEM /rl highest /f >nul 2>&1
-    
-    echo %GREEN%[OK] Auto-RAM Cleanup Enabled Successfully!%RESET%
-    echo %WHITE%Your RAM will now be optimized automatically every hour in the background.%RESET%
-    call :safe_pause
-    goto rammap_menu
-)
-
-if "%ram_choice%"=="5" (
-    echo.
-    echo %YELLOW%Stopping and Removing Auto-RAM Cleanup Task...%RESET%
-    
-    schtasks /delete /tn "WinRTP_AutoRAM" /f >nul 2>&1
-    if exist "C:\WinRTP\AutoRAMClean.bat" del /f /q "C:\WinRTP\AutoRAMClean.bat" >nul 2>&1
-    
-    echo %GREEN%[OK] Auto-RAM Cleanup Disabled Successfully!%RESET%
-    call :safe_pause
-    goto rammap_menu
-)
-
-goto rammap_menu
+call :run_system rammap_optimizer
+goto menu_optimize
 
 :quick_optimize
-cls
-
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%            [1/3] Checking Windows Image%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-
-DISM /Online /Cleanup-Image /CheckHealth
-
-if errorlevel 1 (
-    echo.
-    echo %RED%[X] DISM CheckHealth failed. Skipping DISM step.%RESET%
-    echo.
-    goto q_after_dism
-)
-
-DISM /Online /Cleanup-Image /ScanHealth
-
-if errorlevel 1 (
-    echo.
-    echo %RED%[X] DISM ScanHealth failed. Skipping DISM step.%RESET%
-    echo.
-    goto q_after_dism
-)
-
-set "Q_IMAGE_HEALTH="
-
-for /f "usebackq delims=" %%H in (`powershell.exe -NoProfile -Command ^
-    "$r = Repair-WindowsImage -Online -CheckHealth -ErrorAction SilentlyContinue; if($r){$r.ImageHealthState}"`) do (
-    set "Q_IMAGE_HEALTH=%%H"
-)
-
-if /I "%Q_IMAGE_HEALTH%"=="Healthy" (
-    echo.
-    echo %GREEN%[OK] No component store corruption was detected.%RESET%
-)
-
-if /I "%Q_IMAGE_HEALTH%"=="Repairable" (
-    echo.
-    echo %YELLOW%[!] Component store corruption detected. Repairing...%RESET%
-    echo.
-    DISM /Online /Cleanup-Image /RestoreHealth
-    echo.
-    echo %GREEN%[OK] DISM repair finished.%RESET%
-)
-
-if /I "%Q_IMAGE_HEALTH%"=="NonRepairable" (
-    echo.
-    echo %RED%[X] Severe corruption detected. DISM cannot fix this automatically.%RESET%
-)
-
-:q_after_dism
-echo.
-
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%            [2/3] Checking System Files%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-
-echo %WHITE%Checking Windows system files...%RESET%
-echo.
-
-sfc /verifyonly
-
-echo.
-echo %WHITE%Analyzing SFC result...%RESET%
-echo.
-
-set "Q_SFC_STATE=30"
-
-powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Add-Type -TypeDefinition 'using System; using System.Text; using System.Runtime.InteropServices; public static class WinRTPConsole { [StructLayout(LayoutKind.Sequential)] public struct COORD { public short X; public short Y; } [StructLayout(LayoutKind.Sequential)] public struct SMALL_RECT { public short Left; public short Top; public short Right; public short Bottom; } [StructLayout(LayoutKind.Sequential)] public struct INFO { public COORD dwSize; public COORD dwCursorPosition; public short wAttributes; public SMALL_RECT srWindow; public COORD dwMaximumWindowSize; } [DllImport(\"kernel32.dll\")] public static extern IntPtr GetStdHandle(int n); [DllImport(\"kernel32.dll\")] public static extern bool GetConsoleScreenBufferInfo(IntPtr h, out INFO i); [DllImport(\"kernel32.dll\", CharSet=CharSet.Unicode)] public static extern bool ReadConsoleOutputCharacter(IntPtr h, StringBuilder b, uint len, COORD c, out uint n); }'; $h=[WinRTPConsole]::GetStdHandle(-11); $i=New-Object WinRTPConsole+INFO; if(-not [WinRTPConsole]::GetConsoleScreenBufferInfo($h,[ref]$i)){exit 30}; $w=[int]$i.dwSize.X; $y=[int]$i.dwCursorPosition.Y; $start=[Math]::Max(0,$y-40); $len=($y-$start+1)*$w; $b=New-Object System.Text.StringBuilder $len; $c=New-Object WinRTPConsole+COORD; $c.X=0; $c.Y=[int16]$start; [uint32]$read=0; if(-not [WinRTPConsole]::ReadConsoleOutputCharacter($h,$b,[uint32]$len,$c,[ref]$read)){exit 30}; $t=$b.ToString(); if($t -match 'Windows Resource Protection did not find any integrity violations'){exit 10}else{exit 20}"
-
-set "Q_SFC_STATE=%ERRORLEVEL%"
-
-if "%Q_SFC_STATE%"=="10" goto q_sfc_healthy
-goto q_sfc_repair
-
-
-:q_sfc_healthy
-echo.
-echo %GREEN%[OK] No integrity violations were detected.%RESET%
-echo %WHITE%SFC /Scannow is not required.%RESET%
-echo.
-goto q_after_sfc
-
-
-:q_sfc_repair
-echo.
-echo %YELLOW%[!] System file problems were detected.%RESET%
-echo %WHITE%WinRTP will now run SFC /Scannow automatically.%RESET%
-echo.
-echo %CYAN%Running SFC /Scannow...%RESET%
-echo %WHITE%Please wait. This process may take several minutes.%RESET%
-echo.
-
-sfc /scannow
-
-echo.
-echo %GREEN%[OK] SFC /Scannow finished.%RESET%
-echo %WHITE%Review the Windows Resource Protection result shown above.%RESET%
-echo.
-goto q_after_sfc
-
-
-:q_after_sfc
-echo.
-
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%            [3/3] Cleaning Junk Files%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-
-for /f "usebackq delims=" %%F in (`powershell -NoProfile -Command "(Get-PSDrive -Name $env:systemdrive.Substring(0,1)).Free"`) do set "Q_SPACE_BEFORE=%%F"
-
-del /q /f /s "C:\Windows\Prefetch\*" >nul 2>&1
-del /q /f /s "C:\Windows\Temp\*" >nul 2>&1
-for /d %%p in ("C:\Windows\Temp\*") do rmdir /s /q "%%p" >nul 2>&1
-
-del /q /f /s "%temp%\*" >nul 2>&1
-for /d %%p in ("%temp%\*") do rmdir /s /q "%%p" >nul 2>&1
-
-del /q /f /s "%systemdrive%\Windows.old\*" >nul 2>&1
-rmdir /s /q "%systemdrive%\Windows.old" >nul 2>&1
-
-del /q /f /s "%LOCALAPPDATA%\Microsoft\Windows\INetCache\*" >nul 2>&1
-del /q /f /s "%LOCALAPPDATA%\Microsoft\Windows\WER\*" >nul 2>&1
-del /q /f /s "%LOCALAPPDATA%\CrashDumps\*" >nul 2>&1
-del /q /f /s "%windir%\Logs\CBS\*" >nul 2>&1
-del /q /f /s "%windir%\SoftwareDistribution\Download\*" >nul 2>&1
-
-cleanmgr /sagerun:1 >nul 2>&1
-
-for /f "usebackq delims=" %%F in (`powershell -NoProfile -Command "(Get-PSDrive -Name $env:systemdrive.Substring(0,1)).Free"`) do set "Q_SPACE_AFTER=%%F"
-
-for /f "usebackq delims=" %%R in (`powershell -NoProfile -Command "'{0:N2}' -f (([Int64]%Q_SPACE_AFTER% - [Int64]%Q_SPACE_BEFORE%) / 1GB)"`) do set "Q_FREED_GB=%%R"
-
-echo.
-echo %GREEN%[OK] Space freed: %Q_FREED_GB% GB%RESET%
-echo.
-
-echo %CYAN%====================================================%RESET%
-echo %GREEN%     Smart Quick Repair ^& Cleanup Completed!%RESET%
-echo %CYAN%====================================================%RESET%
-echo %GREEN%Review the results above for details of each step.%RESET%
-call :safe_pause
+call :run_system quick_optimize
 goto menu_optimize
 
 :chkdsk
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%              Schedule CHKDSK Scan%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-echo %WHITE%[!] %RED%Important Note:%RESET%
-echo %WHITE%- System Drive (%GREEN%C%WHITE%): The scan will be %YELLOW%SCHEDULED%WHITE% for the next restart.%RESET%
-echo %WHITE%- Other Drives (%GREEN%D, E, etc.%WHITE%): The scan will run %GREEN%IMMEDIATELY%WHITE% inside this window.%RESET%
-echo %CYAN%----------------------------------------------------%RESET%
-echo.
-echo %WHITE%Type the Drive Letter (e.g., %GREEN%C%WHITE%) to start.%RESET%
-echo %RED%[0]%RESET% %WHITE%Cancel and Back to Menu%RESET%
-echo.
-set /p "chk_drv=%YELLOW%Your Choice: %RESET%"
-set "chk_drv=%chk_drv::=%"
-
-if "%chk_drv%"=="" goto menu_disk
-if "%chk_drv%"=="0" goto menu_disk
-
-echo.
-echo %YELLOW%Scheduling CHKDSK for drive %chk_drv%: on next restart...%RESET%
-echo y | chkdsk %chk_drv%: /f /r
-echo.
-echo %GREEN%[OK] The check is scheduled for the next restart.%RESET%
-call :safe_pause
+call :run_system chkdsk
 goto menu_disk
 
 :cancelchk
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%           Stop Scheduled CHKDSK Scan%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-
-echo %WHITE%Checking system for scheduled scans...%RESET%
-powershell -NoProfile -Command ^
-    "$reg = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' 'BootExecute').BootExecute -join ' '; " ^
-    "if ($reg -match '\\\?\?\\([A-Za-z]):') { " ^
-    "    Write-Host '    [!] SCHEDULED SCAN DETECTED ON DRIVE: ' -NoNewline -ForegroundColor Red; " ^
-    "    Write-Host ($matches[1].ToUpper() + ':') -ForegroundColor Yellow " ^
-    "} else { " ^
-    "    Write-Host '    [OK] No Scheduled Scans.' -ForegroundColor Green " ^
-    "}"
-
-echo.
-echo %CYAN%----------------------------------------------------%RESET%
-
-echo %WHITE%Type the Drive Letter (e.g., %GREEN%C%WHITE%) to clear its schedule.%RESET%
-echo %RED%[0]%RESET% %WHITE%Cancel and Back to Menu%RESET%
-echo.
-set /p "chk_drv=%YELLOW%Your Choice: %RESET%"
-
-if "%chk_drv%"=="" goto menu_disk
-if "%chk_drv%"=="0" goto menu_disk
-
-set "chk_drv=%chk_drv::=%"
-
-echo.
-echo %WHITE%Removing scheduled CHKDSK for Drive %YELLOW%%chk_drv%:%WHITE%...%RESET%
-chkntfs /x %chk_drv%: >nul 2>&1
-
-echo %GREEN%[OK] The scheduling process has been cancelled successfully.%RESET%
-echo.
-call :safe_pause
+call :run_system cancelchk
 goto menu_disk
 
 :defrag
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%       Smart Disk Optimization (Defrag / TRIM)%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%Windows will automatically detect if it's an HDD (Defrag) or SSD (TRIM).%RESET%
-echo.
-echo %WHITE%Type the Drive Letter (e.g., %GREEN%C%WHITE%) to optimize.%RESET%
-echo %RED%[0]%RESET% %WHITE%Cancel and Back to Menu%RESET%
-echo.
-set /p "defrag_drv=%YELLOW%Your Choice: %RESET%"
-if "%defrag_drv%"=="" goto menu_disk
-if "%defrag_drv%"=="0" goto menu_disk
-set "defrag_drv=%defrag_drv::=%"
-
-echo.
-echo %YELLOW%Optimizing Drive %defrag_drv%: ... Please wait.%RESET%
-defrag %defrag_drv%: /O /U /V
-echo.
-echo %GREEN%[OK] Disk Optimization Completed Successfully!%RESET%
-call :safe_pause
+call :run_system defrag
 goto menu_disk
 
 :smart_check
+set "WRTP_RC=5"
 cls
 echo %CYAN%====================================================%RESET%
 echo %YELLOW%         Check Disk Health (S.M.A.R.T Status)%RESET%
@@ -1242,6 +657,7 @@ call :safe_pause
 goto menu_disk
 
 :disk_info
+set "WRTP_RC=5"
 cls
 echo %CYAN%====================================================%RESET%
 echo %YELLOW%              Disk Storage Information%RESET%
@@ -1256,504 +672,105 @@ echo.
 call :safe_pause
 goto menu_disk
 
-
 :secure_wipe
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%       Secure Wipe Free Space (Anti-Recovery)%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%This will overwrite deleted files so they %RED%CANNOT%WHITE% be recovered.%RESET%
-echo %GREEN%Note: This only affects FREE SPACE. Your current files are 100%% safe.%RESET%
-echo %CYAN%----------------------------------------------------%RESET%
-echo.
-
-echo %WHITE%Type the Drive Letter (e.g., %GREEN%C%WHITE%) to wipe its free space.%RESET%
-echo %RED%[0]%RESET% %WHITE%Cancel and Back to Menu%RESET%
-echo.
-set /p "wipe_drv=%YELLOW%Your Choice: %RESET%"
-
-if "%wipe_drv%"=="" goto menu_disk
-if "%wipe_drv%"=="0" goto menu_disk
-
-set "wipe_drv=%wipe_drv::=%"
-
-echo.
-echo %RED%[!] Warning: This process might take a LONG time depending on disk size.%RESET%
-echo %YELLOW%Wiping free space on Drive %wipe_drv%: ... Please wait.%RESET%
-echo.
-
-cipher /w:%wipe_drv%:
-
-echo.
-echo %GREEN%[OK] Free space on Drive %wipe_drv%: wiped successfully!%RESET%
-call :safe_pause
+call :run_system secure_wipe
 goto menu_disk
 
 :disk_speed
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%              Disk Speed Test (Benchmark)%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%This will test the Read and Write speeds of your drive.%RESET%
-echo.
-echo %WHITE%Type the Drive Letter (e.g., %GREEN%C%WHITE%) to test.%RESET%
-echo %RED%[0]%RESET% %WHITE%Cancel and Back to Menu%RESET%
-echo.
-set /p "speed_drv=%YELLOW%Your Choice: %RESET%"
-
-if "%speed_drv%"=="" goto menu_disk
-if "%speed_drv%"=="0" goto menu_disk
-set "speed_drv=%speed_drv::=%"
-
-echo.
-echo %YELLOW%Running performance test on Drive %speed_drv%: ... Please wait.%RESET%
-echo %CYAN%----------------------------------------------------%RESET%
-
-winsat disk -drive %speed_drv%
-
-echo %CYAN%----------------------------------------------------%RESET%
-echo %GREEN%[OK] Speed test completed successfully!%RESET%
-call :safe_pause
+call :run_system disk_speed
 goto menu_disk
 
-
 :usb_rescue
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%       USB/Drive Virus Rescue (Unhide Files)%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%Fixes drives where a virus hid all your files and created shortcuts.%RESET%
-echo.
-
-echo %WHITE%Type the Drive Letter (e.g., %GREEN%D, E%WHITE%) to rescue.%RESET%
-echo %RED%[0]%RESET% %WHITE%Cancel and Back to Menu%RESET%
-echo.
-set /p "usb_drv=%YELLOW%Your Choice: %RESET%"
-
-if "%usb_drv%"=="" goto menu_disk
-if "%usb_drv%"=="0" goto menu_disk
-set "usb_drv=%usb_drv::=%"
-
-echo.
-echo %YELLOW%Removing hidden and system attributes from Drive %usb_drv%: ...%RESET%
-echo %WHITE%This may take a minute depending on the number of files.%RESET%
-
-attrib -h -r -s /s /d %usb_drv%:\*.* >nul 2>&1
-
-echo.
-echo %GREEN%[OK] All files on Drive %usb_drv%: are now visible and rescued!%RESET%
-call :safe_pause
+call :run_system usb_rescue
 goto menu_disk
 
 :write_protect_fix
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%         USB Write Protection Fixer (Deep Fix)%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%Fixes "The disk is write-protected" error on USBs and SD Cards.%RESET%
-echo %CYAN%----------------------------------------------------%RESET%
-echo.
-
-echo %WHITE%Type the USB Drive Letter (e.g., %GREEN%F, G%WHITE%) to fix.%RESET%
-echo %RED%[0]%RESET% %WHITE%Cancel and Back to Menu%RESET%
-echo.
-set /p "wp_drv=%YELLOW%Your Choice: %RESET%"
-if "%wp_drv%"=="" goto menu_disk
-if "%wp_drv%"=="0" goto menu_disk
-set "wp_drv=%wp_drv::=%"
-
-echo.
-echo %YELLOW%[1] Resetting Windows Storage Policies...%RESET%
-reg add "HKLM\SYSTEM\CurrentControlSet\Control\StorageDevicePolicies" /v WriteProtect /t REG_DWORD /d 0 /f >nul 2>&1
-
-echo %YELLOW%[2] Clearing Read-Only attributes from the physical drive...%RESET%
-echo select volume %wp_drv% > "%temp%\wp_fix.txt"
-echo attributes disk clear readonly >> "%temp%\wp_fix.txt"
-diskpart /s "%temp%\wp_fix.txt" >nul 2>&1
-del "%temp%\wp_fix.txt" >nul 2>&1
-
-echo.
-echo %GREEN%[OK] Write Protection removed successfully from Drive %wp_drv%:%RESET%
-echo %WHITE%Note: If the issue persists, the USB drive might be physically damaged.%RESET%
-call :safe_pause
+call :run_system write_protect_fix
 goto menu_disk
 
-:winget_update
-call :ensure_winget
-set "w_choice="
-cls
-echo %CYAN%====================================================%RESET%
-echo %GREEN%       Software Update Center (Winget)%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-echo %YELLOW%Checking for available updates... Please wait.%RESET%
-echo.
-winget upgrade --source winget
-if %errorlevel% neq 0 (
-    echo.
-    echo %GREEN%[OK] All your programs are up to date!%RESET%
-    echo.
-    call :safe_pause
-    goto menu_advanced
-)
-echo.
-echo %WHITE%----------------------------------------------------%RESET%
-echo [1] Update %GREEN%ALL%RESET% programs
-echo [2] Update a %GREEN%SPECIFIC%RESET% program (Type ID/Name)
-echo [0] Back to Advanced Tools
-echo %WHITE%----------------------------------------------------%RESET%
-echo.
-set /p w_choice=%YELLOW%Enter choice: %RESET%
-if "%w_choice%"=="1" (
-    winget upgrade --all --include-unknown --source winget
-    call :safe_pause
-    goto winget_update
-)
-if "%w_choice%"=="2" goto winget_update_specific
-if "%w_choice%"=="0" goto menu_advanced
-goto winget_update
-
-:winget_update_specific
-set /p app_ref=%YELLOW%Enter App ID or Name: %RESET%
-winget upgrade --id "%app_ref%" --include-unknown --source winget || winget upgrade --name "%app_ref%" --include-unknown --source winget
-call :safe_pause
-goto winget_update
-
 :ultimate_perf
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%         Enabling Ultimate Performance Mode%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-set "GUID="
-for /f "delims=" %%i in ('powershell -NoProfile -Command "(powercfg -duplicatescheme e9a42b02-d5df-448d-aa00-03f14749eb61 | Select-String -Pattern '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}').Matches.Value"') do set "GUID=%%i"
-
-if "%GUID%"=="" (
-    echo %RED%[X] Failed to create the power scheme.%RESET%
-    call :safe_pause
-    goto menu_advanced
-)
-
-powercfg /setactive %GUID% >nul 2>&1
-if not exist "C:\WinRTP" mkdir "C:\WinRTP" >nul 2>&1
-echo %GUID%>> "C:\WinRTP\UltimateGUIDs.txt"
-
-echo %GREEN%[OK] Ultimate Performance Mode Enabled Successfully!%RESET%
-echo %WHITE%Active GUID: %GUID%%RESET%
-echo.
-call :safe_pause
+call :run_system ultimate_perf
 goto menu_advanced
 
 :restore_balanced
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%      Restoring Balanced Mode ^& Cleaning Up%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-echo %WHITE%Activating Balanced Mode...%RESET%
-powercfg -setactive 381b4222-f694-41f0-9685-ff5bb260df2e >nul 2>&1
-
-echo %WHITE%Removing Ultimate Performance profiles...%RESET%
-if exist "C:\WinRTP\UltimateGUIDs.txt" (
-    for /f "delims=" %%i in (C:\WinRTP\UltimateGUIDs.txt) do (
-        powercfg -delete %%i >nul 2>&1
-    )
-    del /q "C:\WinRTP\UltimateGUIDs.txt" >nul 2>&1
-)
-
-echo.
-echo %GREEN%[OK] Balanced Mode Restored and Custom Profiles Cleaned!%RESET%
-echo.
-call :safe_pause
+call :run_system restore_balanced
 goto menu_advanced
 
 :shutdown
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%             Schedule Auto Shutdown%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-set /p st=%YELLOW%Enter minutes until shutdown: %RESET%
-set /a ss=%st%*60
-shutdown /s /t %ss%
-echo.
-echo %GREEN%[OK] PC will shutdown in %st% minutes.%RESET%
-call :safe_pause
+call :run_system shutdown
 goto menu_advanced
 
 :cancelshutdown
-cls
-shutdown /a >nul 2>&1
-echo %GREEN%[OK] Scheduled shutdown canceled.%RESET%
-call :safe_pause
+call :run_system cancelshutdown
 goto menu_advanced
 
 :bios
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%              Restart to BIOS / UEFI%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-echo %WHITE%System will restart to BIOS in 5 seconds...%RESET%
-shutdown /r /fw /t 5
-if %errorlevel% neq 0 (
-    echo.
-    echo %RED%[X] Your motherboard does not support restarting to BIOS from Windows.%RESET%
-    echo %YELLOW%You will need to restart manually and press (DEL) or (F2).%RESET%
-)
-echo.
-call :safe_pause
+call :run_system bios
 goto menu_advanced
 
 :safemode
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%             Boot into Safe Mode%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-echo %RED%[!] IMPORTANT WARNING:%RESET%
-echo %WHITE%To return to Normal Mode later, you will need to open CMD in Safe Mode and type:%RESET%
-echo %YELLOW%bcdedit /deletevalue {current} safeboot%RESET%
-echo.
-call :safe_pause
-bcdedit /set {current} safeboot minimal >nul 2>&1
-shutdown /r /t 5
+call :run_system safemode
 goto menu_advanced
 
 :normalmode
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%            Boot into Normal Mode%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-echo %WHITE%Windows will boot normally after the restart.%RESET%
-echo.
-call :safe_pause
-
-bcdedit /deletevalue {current} safeboot >nul 2>&1
-shutdown /r /t 5
-
+call :run_system normalmode
 goto menu_advanced
 
 :debloat
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%   Debloating Windows (Removing Junk Default Apps)%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%Removing unnecessary apps... Please wait.%RESET%
-echo.
-powershell -Command "Get-AppxPackage *bing* | Remove-AppxPackage" >nul 2>&1
-powershell -Command "Get-AppxPackage *zune* | Remove-AppxPackage" >nul 2>&1
-powershell -Command "Get-AppxPackage Microsoft.XboxApp | Remove-AppxPackage" >nul 2>&1
-powershell -Command "Get-AppxPackage *solitaire* | Remove-AppxPackage" >nul 2>&1
-powershell -Command "Get-AppxPackage *skypeapp* | Remove-AppxPackage" >nul 2>&1
-echo %GREEN%[OK] Windows Debloat Completed Successfully.%RESET%
-echo.
-call :safe_pause
+call :run_system debloat
 goto menu_advanced
 
 :wifi_pwd
-cls
-echo %CYAN%====================================================%RESET%
-echo %GREEN%                Saved Wi-Fi Passwords%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-powershell -Command "netsh wlan show profiles | Select-String 'All User Profile' | ForEach-Object { $profile = $_.ToString().Split(':')[1].Trim(); $pass = (netsh wlan show profile name=\"$profile\" key=clear | Select-String 'Key Content' | ForEach-Object { $_.ToString().Split(':')[1].Trim() }); [PSCustomObject]@{ 'Wi-Fi Name' = $profile; 'Password' = $pass } } | Format-Table -AutoSize"
-echo.
-call :safe_pause
+call :run_system wifi_pwd
 goto menu_advanced
 
 :disable_updates
-cls
-echo %CYAN%====================================================%RESET%
-echo %RED%          Disabling Windows Update Services%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%Stopping services and modifying registry keys...%RESET%
-echo.
-net stop wuauserv >nul 2>&1
-net stop bits >nul 2>&1
-net stop dosvc >nul 2>&1
-net stop WaaSMedicSvc >nul 2>&1
-
-sc config wuauserv start= disabled >nul 2>&1
-sc config bits start= disabled >nul 2>&1
-sc config dosvc start= disabled >nul 2>&1
-
-reg add "HKLM\SYSTEM\CurrentControlSet\Services\wuauserv" /v Start /t REG_DWORD /d 4 /f >nul 2>&1
-reg add "HKLM\SYSTEM\CurrentControlSet\Services\bits" /v Start /t REG_DWORD /d 4 /f >nul 2>&1
-reg add "HKLM\SYSTEM\CurrentControlSet\Services\dosvc" /v Start /t REG_DWORD /d 4 /f >nul 2>&1
-reg add "HKLM\SYSTEM\CurrentControlSet\Services\WaaSMedicSvc" /v Start /t REG_DWORD /d 4 /f >nul 2>&1
-
-reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU" /v NoAutoUpdate /t REG_DWORD /d 1 /f >nul 2>&1
-
-echo %GREEN%[OK] Windows Update fully disabled.%RESET%
-echo.
-call :safe_pause
+call :run_system disable_updates
 goto menu_advanced
 
 :enable_updates
-cls
-echo %CYAN%====================================================%RESET%
-echo %GREEN%          Enabling Windows Update Services%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%Restoring services and registry keys to default...%RESET%
-echo.
-reg add "HKLM\SYSTEM\CurrentControlSet\Services\wuauserv" /v Start /t REG_DWORD /d 3 /f >nul 2>&1
-reg add "HKLM\SYSTEM\CurrentControlSet\Services\bits" /v Start /t REG_DWORD /d 2 /f >nul 2>&1
-reg add "HKLM\SYSTEM\CurrentControlSet\Services\dosvc" /v Start /t REG_DWORD /d 2 /f >nul 2>&1
-reg add "HKLM\SYSTEM\CurrentControlSet\Services\WaaSMedicSvc" /v Start /t REG_DWORD /d 3 /f >nul 2>&1
-
-reg delete "HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU" /v NoAutoUpdate /f >nul 2>&1
-
-sc config wuauserv start= demand >nul 2>&1
-net start wuauserv >nul 2>&1
-sc config bits start= delayed-auto >nul 2>&1
-net start bits >nul 2>&1
-sc config dosvc start= delayed-auto >nul 2>&1
-net start dosvc >nul 2>&1
-UsoClient StartInteractiveScan
-
-echo %GREEN%[OK] Windows Update services have been restored to default.%RESET%
-echo.
-call :safe_pause
+call :run_system enable_updates
 goto menu_advanced
 
 :clean_gamers_cache
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%          Cleaning Gaming ^& Apps Cache%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%Clearing temporary cache for Steam, Epic, EA, and Discord...%RESET%
-echo.
-if exist "%appdata%\Discord\Cache" del /q /f /s "%appdata%\Discord\Cache\*" >nul 2>&1
-if exist "%localappdata%\Steam\htmlcache" del /q /f /s "%localappdata%\Steam\htmlcache\*" >nul 2>&1
-if exist "%localappdata%\EpicGamesLauncher\Saved\webcache" del /q /f /s "%localappdata%\EpicGamesLauncher\Saved\webcache\*" >nul 2>&1
-if exist "%localappdata%\Electronic Arts\EA Desktop\Cache" del /q /f /s "%localappdata%\Electronic Arts\EA Desktop\Cache\*" >nul 2>&1
-if exist "%programdata%\Origin\DownloadCache" del /q /f /s "%programdata%\Origin\DownloadCache\*" >nul 2>&1
-del /q /f /s "%localappdata%\D3DSCache\*" >nul 2>&1
-
-echo %GREEN%[OK] Gaming Cache Cleaned Successfully!%RESET%
-echo.
-call :safe_pause
+call :run_system clean_gamers_cache
 goto menu_advanced
 
 :extract_oem_key
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%         Extract Original Windows Key (OEM)%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-echo %WHITE%Extracting original Windows product key from motherboard...%RESET%
-echo %CYAN%----------------------------------------------------%RESET%
-powershell -NoProfile -Command "$key = (Get-WmiObject -Query 'select * from SoftwareLicensingService').OA3xOriginalProductKey; if ($key) { Write-Host '    [OK] OEM Key Found: ' -NoNewline -ForegroundColor Green; Write-Host $key -ForegroundColor Yellow; $path = [Environment]::GetFolderPath('Desktop') + '\Windows_OEM_Key.txt'; $key | Out-File -FilePath $path; Write-Host '    [OK] A copy has been saved to your Desktop (Windows_OEM_Key.txt)' -ForegroundColor Cyan } else { Write-Host '    [!] No OEM Key found in BIOS/UEFI. (You might be using a Retail key or Digital License)' -ForegroundColor Red }"
-echo.
-call :safe_pause
+call :run_system extract_oem_key
 goto menu_advanced
 
 :context_menu_mgr
+if defined WRTP_CTX if defined WRTP_GUI exit %WRTP_RC%
 cls
 echo %CYAN%====================================================%RESET%
 echo %YELLOW%            Context Menu Manager (Right-Click)%RESET%
 echo %CYAN%====================================================%RESET%
-echo %WHITE%Add useful tools to your Windows right-click menu.%RESET%
 echo.
-echo %WHITE%[1]%RESET% Add "Take Ownership" (Gain full access to protected files/folders)
+echo %WHITE%[1]%RESET% Add "Take Ownership" (full access to protected files and folders)
 echo %WHITE%[2]%RESET% Remove "Take Ownership"
 echo %RED%[0]%RESET% Back to Advanced Tools
 echo.
+set "WRTP_RC=2"
+set "ctx_ch="
 set /p "ctx_ch=%YELLOW%Your Choice: %RESET%"
-
 if "%ctx_ch%"=="0" goto menu_advanced
-if "%ctx_ch%"=="1" (
-    echo.
-    echo %YELLOW%Adding "Take Ownership" to registry...%RESET%
-    reg add "HKCR\*\shell\runas" /ve /t REG_SZ /d "Take Ownership" /f >nul 2>&1
-    reg add "HKCR\*\shell\runas" /v "NoWorkingDirectory" /t REG_SZ /d "" /f >nul 2>&1
-    reg add "HKCR\*\shell\runas\command" /ve /t REG_SZ /d "cmd.exe /c takeown /f \"%%1\" && icacls \"%%1\" /grant administrators:F /c /l & pause" /f >nul 2>&1
-    reg add "HKCR\Directory\shell\runas" /ve /t REG_SZ /d "Take Ownership" /f >nul 2>&1
-    reg add "HKCR\Directory\shell\runas" /v "NoWorkingDirectory" /t REG_SZ /d "" /f >nul 2>&1
-    reg add "HKCR\Directory\shell\runas\command" /ve /t REG_SZ /d "cmd.exe /c takeown /f \"%%1\" /r /d y && icacls \"%%1\" /grant administrators:F /t /c /l /q & pause" /f >nul 2>&1
-    echo %GREEN%[OK] Added Successfully! Right-click any file/folder to see it.%RESET%
-    call :safe_pause
-    goto context_menu_mgr
-)
-if "%ctx_ch%"=="2" (
-    echo.
-    echo %YELLOW%Removing "Take Ownership" from registry...%RESET%
-    reg delete "HKCR\*\shell\runas" /f >nul 2>&1
-    reg delete "HKCR\Directory\shell\runas" /f >nul 2>&1
-    echo %GREEN%[OK] Removed Successfully!%RESET%
-    call :safe_pause
-    goto context_menu_mgr
-)
+set "WRTP_CTX=1"
+if "%ctx_ch%"=="1" call :run_system own_add
+if "%ctx_ch%"=="2" call :run_system own_remove
+if not "%ctx_ch%"=="1" if not "%ctx_ch%"=="2" set "WRTP_CTX="
 goto context_menu_mgr
 
 :bsod_analyzer
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%           BSOD Log Analyzer (Blue Screen)%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%Scanning Windows Event Viewer for recent System Crashes...%RESET%
-echo %CYAN%----------------------------------------------------%RESET%
-echo.
-powershell -NoProfile -Command "$events = Get-EventLog -LogName System -Source BugCheck -Newest 5 -ErrorAction SilentlyContinue; if ($events) { Write-Host 'Recent crashes found:' -ForegroundColor Red; foreach ($e in $events) { Write-Host ('Date: ' + $e.TimeGenerated) -ForegroundColor Cyan; Write-Host ('Info: ' + $e.Message) -ForegroundColor Yellow; Write-Host '----------------------------------------------------' } } else { Write-Host '    [OK] Great News! No recent Blue Screen crashes found in the Event Log.' -ForegroundColor Green }"
-echo.
-call :safe_pause
+call :run_system bsod_analyzer
 goto menu_advanced
 
 :full_system_backup
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%         Create Full System Image Backup%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%This will backup your ENTIRE Windows (OS, Apps, Drivers, Files).%RESET%
-echo %RED%[!] Requirements:%RESET%
-echo %WHITE%- You MUST have a second drive or external hard disk (e.g., D:, E:).%RESET%
-echo %WHITE%- It must have enough free space (e.g., 50GB to 100GB+).%RESET%
-echo %CYAN%----------------------------------------------------%RESET%
-echo.
-echo %WHITE%Type the Destination Drive Letter (e.g., %GREEN%D, E%WHITE%).%RESET%
-echo %RED%[0]%RESET% %WHITE%Cancel and Back to Menu%RESET%
-echo.
-set /p "bk_drv=%YELLOW%Your Choice: %RESET%"
-
-if "%bk_drv%"=="" goto menu_advanced
-if "%bk_drv%"=="0" goto menu_advanced
-
-set "bk_drv=%bk_drv::=%"
-
-echo.
-echo %YELLOW%Preparing to backup System (Drive C:) to Drive %bk_drv%:\ ...%RESET%
-echo %RED%[!] Please DO NOT close this window. This process will take a LONG time.%RESET%
-echo.
-
-wbadmin start backup -backupTarget:%bk_drv%: -include:C: -allCritical -quiet
-
-if %errorlevel% equ 0 (
-    echo.
-    echo %GREEN%[OK] Full System Backup Completed Successfully!%RESET%
-    echo %WHITE%Your backup is safely stored on Drive %bk_drv%:%RESET%
-) else (
-    echo.
-    echo %RED%[X] Backup Failed.%RESET%
-    echo %YELLOW%Hint: Ensure you entered a valid drive letter [NOT Drive C] and have enough free space.%RESET%
-)
-
-echo.
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%      HOW TO RESTORE THIS BACKUP IN THE FUTURE?%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%Because the OS is running, you cannot restore it from here.%RESET%
-echo %WHITE%To restore your PC from this backup later:%RESET%
-echo %WHITE%1. Boot into Windows Recovery Environment [Advanced Startup].%RESET%
-echo %WHITE%2. Go to: Troubleshoot -^> Advanced options -^> System Image Recovery.%RESET%
-echo %WHITE%3. Select the backup you just created and let Windows restore it.%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-call :safe_pause
+call :run_system full_system_backup
 goto menu_advanced
 
 :menu_firewall_manager
+if defined WRTP_CTX if defined WRTP_GUI exit %WRTP_RC%
 cls
 echo %CYAN%====================================================%RESET%
 echo %YELLOW%          Firewall App Blocker ^& Unblocker%RESET%
@@ -1762,223 +779,61 @@ echo %WHITE%Choose an action:%RESET%
 echo %CYAN%----------------------------------------------------%RESET%
 echo %GREEN%[1]%RESET% Block an App from Internet
 echo %GREEN%[2]%RESET% Unblock an App (Restore Internet Access)
-echo %RED%[0]%RESET% Back to Security Menu
+echo %RED%[0]%RESET% Back to Advanced Tools
 echo %CYAN%----------------------------------------------------%RESET%
+set "WRTP_RC=2"
+set "fw_choice="
 set /p "fw_choice=%YELLOW%Enter your choice: %RESET%"
 
-if "%fw_choice%"=="0" goto menu_security
+if "%fw_choice%"=="0" goto menu_advanced
 if "%fw_choice%"=="1" goto fw_block
 if "%fw_choice%"=="2" goto fw_unblock
 goto menu_firewall_manager
 
 :fw_block
-echo.
-echo %YELLOW%Opening file picker... Please select the program (.exe) to BLOCK.%RESET%
-set "psCommand=Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.OpenFileDialog; $f.Filter = 'Executable Files (*.exe)|*.exe'; $f.Title = 'Select the program to BLOCK'; $f.ShowHelp = $true; $f.ShowDialog() | Out-Null; $f.FileName"
-
-set "app_path="
-for /f "usebackq delims=" %%I in (`powershell -NoProfile -Command "%psCommand%"`) do set "app_path=%%I"
-
-if "%app_path%"=="" (
-    echo %RED%[X] No file selected. Going back to menu...%RESET%
-    call :safe_pause
-    goto menu_firewall_manager
-)
-
-for %%F in ("%app_path%") do set "app_name=%%~nxF"
-
-echo %YELLOW%Blocking "%app_name%" in Windows Firewall...%RESET%
-netsh advfirewall firewall add rule name="WinRTP_Block_%app_name%" dir=out action=block program="%app_path%" >nul 2>&1
-netsh advfirewall firewall add rule name="WinRTP_Block_%app_name%" dir=in action=block program="%app_path%" >nul 2>&1
-
-echo %GREEN%[OK] Success! Internet access is permanently blocked for: %app_name%%RESET%
-call :safe_pause
+set "WRTP_CTX=1"
+call :run_system fw_block
 goto menu_firewall_manager
 
 :fw_unblock
-echo.
-echo %YELLOW%Opening file picker... Please select the program (.exe) to UNBLOCK.%RESET%
-set "psCommand=Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.OpenFileDialog; $f.Filter = 'Executable Files (*.exe)|*.exe'; $f.Title = 'Select the program to UNBLOCK'; $f.ShowHelp = $true; $f.ShowDialog() | Out-Null; $f.FileName"
-
-set "app_path="
-for /f "usebackq delims=" %%I in (`powershell -NoProfile -Command "%psCommand%"`) do set "app_path=%%I"
-
-if "%app_path%"=="" (
-    echo %RED%[X] No file selected. Going back to menu...%RESET%
-    call :safe_pause
-    goto menu_firewall_manager
-)
-
-for %%F in ("%app_path%") do set "app_name=%%~nxF"
-
-echo %YELLOW%Unblocking "%app_name%" in Windows Firewall...%RESET%
-netsh advfirewall firewall delete rule name="WinRTP_Block_%app_name%" >nul 2>&1
-
-echo %GREEN%[OK] Success! Internet access is restored for: %app_name%%RESET%
-call :safe_pause
+set "WRTP_CTX=1"
+call :run_system fw_unblock
 goto menu_firewall_manager
 
 :winupdate
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%            Deep Repairing Windows Update%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%Stopping services and cleaning update cache...%RESET%
-net stop wuauserv >nul 2>&1
-net stop cryptSvc >nul 2>&1
-net stop bits >nul 2>&1
-net stop msiserver >nul 2>&1
-
-rd /s /q C:\Windows\SoftwareDistribution >nul 2>&1
-rd /s /q C:\Windows\System32\catroot2 >nul 2>&1
-
-echo %WHITE%Restarting update services...%RESET%
-net start wuauserv >nul 2>&1
-net start cryptSvc >nul 2>&1
-net start bits >nul 2>&1
-net start msiserver >nul 2>&1
-UsoClient StartInteractiveScan
-
-echo.
-echo %GREEN%[OK] Windows Update Deep Reset Completed Successfully!%RESET%
-call :safe_pause
+call :run_system winupdate
 goto menu_repair
 
 :store_apps
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%           Repairing Store ^& Default Apps%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%This might take a minute, please wait...%RESET%
-echo.
-echo %YELLOW%1. Resetting Microsoft Store Cache...%RESET%
-wsreset.exe
-echo %YELLOW%2. Re-registering Windows Default Apps...%RESET%
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-AppXPackage -AllUsers | Foreach {Add-AppxPackage -DisableDevelopmentMode -Register \"$($_.InstallLocation)\AppXManifest.xml\"}" >nul 2>&1
-
-echo.
-echo %GREEN%[OK] Microsoft Store and Default Apps Repaired!%RESET%
-call :safe_pause
+call :run_system store_apps
 goto menu_repair
 
 :icons_thumbs
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%            Rebuilding Icons ^& Thumbnails%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%Screen might flash for a second, this is normal.%RESET%
-echo.
-
-taskkill /f /im explorer.exe >nul 2>&1
-del /f /s /q /a "%localappdata%\IconCache.db" >nul 2>&1
-del /f /s /q /a "%localappdata%\Microsoft\Windows\Explorer\iconcache_*.db" >nul 2>&1
-del /f /s /q /a "%localappdata%\Microsoft\Windows\Explorer\thumbcache_*.db" >nul 2>&1
-start explorer.exe
-
-echo.
-echo %GREEN%[OK] Icons and Thumbnails Cache Rebuilt Successfully!%RESET%
-call :safe_pause
+call :run_system icons_thumbs
 goto menu_repair
 
 :taskbar_search
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%          Fixing Taskbar, Search ^& Explorer%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%Restarting critical shell processes...%RESET%
-echo.
-
-taskkill /f /im explorer.exe >nul 2>&1
-taskkill /f /im SearchApp.exe >nul 2>&1
-taskkill /f /im SearchUI.exe >nul 2>&1
-
-echo %YELLOW%Re-registering Shell Experience and Cortana/Search...%RESET%
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-AppxPackage Microsoft.Windows.ShellExperienceHost | Foreach {Add-AppxPackage -DisableDevelopmentMode -Register \"$($_.InstallLocation)\AppXManifest.xml\"}" >nul 2>&1
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-AppxPackage Microsoft.Windows.Cortana | Foreach {Add-AppxPackage -DisableDevelopmentMode -Register \"$($_.InstallLocation)\AppXManifest.xml\"}" >nul 2>&1
-
-start explorer.exe
-echo.
-echo %GREEN%[OK] Taskbar, Search, and Explorer Reset Successfully!%RESET%
-call :safe_pause
+call :run_system taskbar_search
 goto menu_repair
 
 :fix_audio
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%               Fixing Audio Services%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%Restarting Windows Audio endpoints...%RESET%
-echo.
-
-net stop audiosrv >nul 2>&1
-net stop AudioEndpointBuilder >nul 2>&1
-net start AudioEndpointBuilder >nul 2>&1
-net start audiosrv >nul 2>&1
-
-echo %GREEN%[OK] Audio Services Restarted.%RESET%
-echo.
-echo %WHITE%Starting Windows Audio Troubleshooter just in case...%RESET%
-msdt.exe -id AudioPlaybackDiagnostic
-call :safe_pause
+call :run_system fix_audio
 goto menu_repair
 
 :fix_bluetooth
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%              Fixing Bluetooth Services%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%Restarting Bluetooth Support Service...%RESET%
-echo.
-
-net stop bthserv >nul 2>&1
-net start bthserv >nul 2>&1
-
-echo %GREEN%[OK] Bluetooth Services Restarted Successfully!%RESET%
-echo %WHITE%If your device is still not working, try unpairing and pairing it again.%RESET%
-echo.
-call :safe_pause
+call :run_system fix_bluetooth
 goto menu_repair
 
 :fix_printer
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%           Fixing Printer ^& Print Spooler%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%Stopping Spooler and clearing stuck print jobs...%RESET%
-echo.
-
-net stop spooler >nul 2>&1
-del /Q /F /S "%systemroot%\System32\Spool\Printers\*.*" >nul 2>&1
-net start spooler >nul 2>&1
-
-echo %GREEN%[OK] Print Queue Cleared and Services Restarted!%RESET%
-echo.
-call :safe_pause
+call :run_system fix_printer
 goto menu_repair
 
 :restart_services
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%         Restarting Important Core Services%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%Please wait...%RESET%
-echo.
-
-net stop wuauserv /y >nul 2>&1
-net start wuauserv >nul 2>&1
-net stop bits /y >nul 2>&1
-net start bits >nul 2>&1
-net stop cryptSvc /y >nul 2>&1
-net start cryptSvc >nul 2>&1
-net stop Winmgmt /y >nul 2>&1
-net start Winmgmt >nul 2>&1
-
-echo %GREEN%[OK] Core Windows Services Restarted Successfully!%RESET%
-echo.
-call :safe_pause
+call :run_system restart_services
 goto menu_repair
 
 :services_diagnostic
+set "WRTP_RC=5"
 cls
 echo %CYAN%====================================================%RESET%
 echo %YELLOW%          Windows Services Diagnostic%RESET%
@@ -2006,139 +861,39 @@ call :safe_pause
 goto menu_repair
 
 :quickscan
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%              Windows Defender Quick Scan%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%Scanning your system for active threats...%RESET%
-echo.
-"%ProgramFiles%\Windows Defender\MpCmdRun.exe" -Scan -ScanType 1
-echo.
-echo %GREEN%[OK] Quick Scan Completed!%RESET%
-call :safe_pause
+call :run_system quickscan
 goto menu_security
 
 :fullscan
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%               Windows Defender Full Scan%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%Performing a deep scan of all files. This will take a while...%RESET%
-echo.
-"%ProgramFiles%\Windows Defender\MpCmdRun.exe" -Scan -ScanType 2
-echo.
-echo %GREEN%[OK] Full Scan Completed!%RESET%
-call :safe_pause
+call :run_system fullscan
 goto menu_security
 
 :offlinescan
-cls
-echo %CYAN%====================================================%RESET%
-echo %RED%             Windows Defender Offline Scan%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%This will %RED%RESTART%WHITE% your PC immediately and scan for stubborn%RESET%
-echo %WHITE%malware before Windows loads.%RESET%
-echo.
-echo %YELLOW%Make sure you have saved all your open files and work!%RESET%
-echo.
-call :safe_pause
-powershell -Command "Start-MpWDOScan"
+call :run_system offlinescan
 goto menu_security
 
 :clear_defender_history
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%         Clearing Defender Protection History%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%Fixes the glitch where Defender keeps warning about old threats.%RESET%
-echo.
-del /q /f /s "C:\ProgramData\Microsoft\Windows Defender\Scans\History\Service\*" >nul 2>&1
-echo %GREEN%[OK] Defender Protection History Cleared!%RESET%
-call :safe_pause
+call :run_system clear_defender_history
 goto menu_security
 
 :fix_defender
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%         Deep Repairing Windows Defender%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%1. Removing restrictions from Registry...%RESET%
-reg delete "HKLM\Software\Policies\Microsoft\Windows Defender" /f >nul 2>&1
-reg delete "HKLM\Software\Policies\Microsoft\Windows Advanced Threat Protection" /f >nul 2>&1
-
-echo %WHITE%2. Restarting Security Services...%RESET%
-sc config WinDefend start= auto >nul 2>&1
-net start WinDefend >nul 2>&1
-sc config SecurityHealthService start= auto >nul 2>&1
-net start SecurityHealthService >nul 2>&1
-sc config wscsvc start= auto >nul 2>&1
-net start wscsvc >nul 2>&1
-
-echo %WHITE%3. Updating Signatures to fix engine crashes...%RESET%
-"%ProgramFiles%\Windows Defender\MpCmdRun.exe" -SignatureUpdate >nul 2>&1
-
-echo %WHITE%4. Re-registering Security Interface...%RESET%
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-AppxPackage Microsoft.Windows.SecHealthUI | ForEach {Add-AppxPackage -DisableDevelopmentMode -Register \"$($_.InstallLocation)\AppXManifest.xml\"}" >nul 2>&1
-
-echo.
-echo %GREEN%[OK] Windows Defender Services and Engine Repaired Successfully!%RESET%
-call :safe_pause
+call :run_system fix_defender
 goto menu_security
 
 :firewall_reset
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%             Resetting Windows Firewall%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%Restoring default firewall rules and permissions...%RESET%
-echo.
-netsh advfirewall reset >nul 2>&1
-echo %GREEN%[OK] Windows Firewall Reset to Defaults Successfully!%RESET%
-call :safe_pause
+call :run_system firewall_reset
 goto menu_security
 
 :reset_hosts
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%                Resetting Hosts File%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%Fixes internet redirects caused by malware or bad configs.%RESET%
-echo.
-copy /y "%windir%\System32\drivers\etc\hosts" "%windir%\System32\drivers\etc\hosts.WinRTP.bak" >nul 2>&1
-echo # Copyright (c) 1993-2009 Microsoft Corp. > %windir%\System32\drivers\etc\hosts
-echo # This is a default HOSTS file. >> %windir%\System32\drivers\etc\hosts
-echo 127.0.0.1 localhost >> %windir%\System32\drivers\etc\hosts
-echo ::1 localhost >> %windir%\System32\drivers\etc\hosts
-echo %GREEN%[OK] Hosts File Reset to Default Successfully!%RESET%
-call :safe_pause
+call :run_system reset_hosts
 goto menu_security
 
 :disable_telemetry
-cls
-echo %CYAN%====================================================%RESET%
-echo %RED%       Disabling Windows Telemetry ^& Tracking%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%Stopping data collection services...%RESET%
-echo.
-reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\DataCollection" /v AllowTelemetry /t REG_DWORD /d 0 /f >nul 2>&1
-sc config DiagTrack start= disabled >nul 2>&1
-sc stop DiagTrack >nul 2>&1
-echo %GREEN%[OK] Telemetry and Tracking disabled successfully.%RESET%
-call :safe_pause
+call :run_system disable_telemetry
 goto menu_security
 
 :enable_telemetry
-cls
-echo %CYAN%====================================================%RESET%
-echo %GREEN%       Enabling Windows Telemetry ^& Tracking%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%Restoring default data collection services...%RESET%
-echo.
-reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\DataCollection" /v AllowTelemetry /t REG_DWORD /d 1 /f >nul 2>&1
-sc config DiagTrack start= auto >nul 2>&1
-net start DiagTrack >nul 2>&1
-echo %GREEN%[OK] Telemetry and Tracking services restored to default.%RESET%
-call :safe_pause
+call :run_system enable_telemetry
 goto menu_security
 
 :driver_updater
@@ -2164,7 +919,7 @@ goto menu_drivers
 
 :driver_vendor_tools
 cls
-call :ensure_winget
+call :ensure_winget || goto menu_drivers
 call :run_driver_engine vendor
 call :safe_pause
 goto menu_drivers
@@ -2183,7 +938,7 @@ goto menu_drivers
 
 :driver_oem_full
 cls
-call :ensure_winget
+call :ensure_winget || goto menu_drivers
 call :run_driver_engine oem
 call :safe_pause
 goto menu_drivers
@@ -2194,237 +949,31 @@ if not exist "%~dp0WinRTP-Drivers.ps1" (
     goto :eof
 )
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0WinRTP-Drivers.ps1" -Action %~1
+set "WRTP_RC=%errorlevel%"
 goto :eof
 
 :backup_drivers
-cls
-echo %CYAN%====================================================%RESET%
-echo %GREEN%               Drivers Backup Wizard%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-echo %YELLOW%Creating a complete backup of your drivers...%RESET%
-echo.
-echo %RED%[0]%RESET% %WHITE%Cancel and Back to Menu%RESET%
-echo %CYAN%----------------------------------------------------%RESET%
-echo.
-
-set /p "backup_drv=%YELLOW%Enter Drive Letter to save backup (e.g., C, D, E): %RESET%"
-
-if "%backup_drv%"=="0" goto menu_drivers
-if "%backup_drv%"=="" goto backup_drivers
-
-set "backup_drv=%backup_drv::=%"
-
-set "BACKUP_PATH=%backup_drv%:\Drivers_Backup"
-
-if not exist "%BACKUP_PATH%" mkdir "%BACKUP_PATH%"
-
-echo.
-echo %WHITE%Please wait, this might take a minute or two...%RESET%
-echo.
-
-dism /online /export-driver /destination:"%BACKUP_PATH%"
-
-if %errorlevel% equ 0 (
-    echo.
-    echo %GREEN%[OK] Drivers Backup Created Successfully!%RESET%
-    echo %WHITE%Saved to: %YELLOW%%BACKUP_PATH%%RESET%
-) else (
-    echo.
-    echo %RED%[X] Failed to backup drivers.%RESET%
-    echo %YELLOW%Hint: Ensure you entered a valid drive and have enough free space.%RESET%
-)
-echo.
-call :safe_pause
+call :run_system backup_drivers
 goto menu_drivers
 
-
 :restore_drivers
-cls
-echo %CYAN%====================================================%RESET%
-echo %GREEN%               Drivers Restore Wizard%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-echo %YELLOW%Restoring all drivers from backup...%RESET%
-echo.
-echo %RED%[0]%RESET% %WHITE%Cancel and Back to Menu%RESET%
-echo %CYAN%----------------------------------------------------%RESET%
-echo.
-
-set /p "restore_drv=%YELLOW%Enter Drive Letter where backup is located (e.g., C, D, E): %RESET%"
-
-if "%restore_drv%"=="0" goto menu_drivers
-if "%restore_drv%"=="" goto restore_drivers
-
-set "restore_drv=%restore_drv::=%"
-
-set "BACKUP_PATH=%restore_drv%:\Drivers_Backup"
-
-if not exist "%BACKUP_PATH%" (
-    echo.
-    echo %RED%[X] Error: Backup folder not found at %BACKUP_PATH%%RESET%
-    echo %YELLOW%Please make sure you entered the correct drive letter.%RESET%
-    echo.
-    call :safe_pause
-    goto menu_drivers
-)
-
-echo.
-echo %WHITE%Windows will scan and install your backed up drivers...%RESET%
-echo.
-
-pnputil /add-driver "%BACKUP_PATH%\*.inf" /subdirs /install /reboot
-
-echo.
-echo %GREEN%[OK] Drivers Restoration Process Completed!%RESET%
-echo %WHITE%If some drivers require a restart, your PC might prompt you.%RESET%
-echo.
-call :safe_pause
+call :run_system restore_drivers
 goto menu_drivers
 
 :drivers_uninstaller_wizard
-cls
-echo %CYAN%====================================================%RESET%
-echo %RED%               Drivers Silent Uninstaller%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-echo %YELLOW%Loading third-party installed drivers... Please wait...%RESET%
-echo %CYAN%----------------------------------------------------%RESET%
-echo.
-
-for /f "tokens=*" %%a in ('pnputil /enum-drivers') do (
-    echo %%a
-    echo %%a | findstr /i "version الإصدار Version" >nul && (
-        echo %CYAN%----------------------------------------------------%RESET%
-    )
-)
-
-echo.
-echo %CYAN%====================================================%RESET%
-echo %WHITE%Please look at the list above and find the %GREEN%Published Name%WHITE% of the driver.%RESET%
-echo %WHITE%Example: %CYAN%oem12.inf%WHITE% or %CYAN%oem5.inf%RESET%
-echo %RED%[0] Cancel and Back%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-set /p "target_driver=%YELLOW%Enter Driver Published Name (e.g., oemXX.inf): %RESET%"
-
-if "%target_driver%"=="0" goto menu_drivers
-if "%target_driver%"=="" goto drivers_uninstaller_wizard
-
-echo.
-echo %RED%[!] Uninstalling and deleting driver %target_driver%...%RESET%
-pnputil /delete-driver "%target_driver%" /uninstall /force
-if %errorlevel% equ 0 (
-    echo.
-    echo %GREEN%[OK] Driver %target_driver% Uninstalled and Deleted Successfully!%RESET%
-) else (
-    echo.
-    echo %RED%[X] Failed to delete driver. Make sure you typed the correct oemXX.inf name.%RESET%
-)
-call :safe_pause
+call :run_system drivers_uninstaller_wizard
 goto menu_drivers
 
 :create_restore_point
-cls
-echo %CYAN%====================================================%RESET%
-echo %GREEN%             System Restore Point Creator%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-echo %YELLOW%Creating a System Restore Point... Please wait...%RESET%
-echo %WHITE%This ensures you can revert changes if anything goes wrong.%RESET%
-echo.
-
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Enable-ComputerRestore -Drive 'C:\'" >nul 2>&1
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Checkpoint-Computer -Description 'WinRTP_Auto_Backup' -RestorePointType 'MODIFY_SETTINGS'" >nul 2>&1
-
-if %errorlevel% equ 0 (
-    echo %GREEN%[OK] Restore Point [WinRTP_Auto_Backup] Created Successfully!%RESET%
-) else (
-    echo %RED%[X] Failed to create Restore Point.%RESET%
-    echo %YELLOW%Hint: Ensure System Protection is enabled in Windows settings.%RESET%
-)
-
-echo.
-call :safe_pause
+call :run_system create_restore_point
 goto menu
 
 :change_dns
-cls
-echo %CYAN%====================================================%RESET%
-echo %GREEN%                 DNS Changer Wizard%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-echo %GREEN%[1]%RESET% Cloudflare DNS %CYAN%(1.1.1.1 / 1.0.0.1)%RESET%    - Best for Gaming
-echo %GREEN%[2]%RESET% Google DNS %CYAN%(8.8.8.8 / 8.8.4.4)%RESET%        - Best for Browsing
-echo %GREEN%[3]%RESET% Quad9 DNS %CYAN%(9.9.9.9 / 149.112.112.112)%RESET% - Best for Security
-echo %GREEN%[4]%RESET% AdGuard DNS %CYAN%(94.140.14.14 / 94.140.15.15)%RESET% - Best for Blocking Ads
-echo %WHITE%[5]%RESET% Restore Default DNS %CYAN%(Automatic / DHCP)%RESET% - Reset to Normal
-echo.
-echo %RED%[0]%RESET% Back to Advanced Tools Menu
-echo.
-echo %CYAN%----------------------------------------------------%RESET%
-set /p "dns_ch=%YELLOW%Choose DNS Option: %RESET%"
-
-if "%dns_ch%"=="0" goto menu_advanced
-if "%dns_ch%"=="1" goto set_cloudflare
-if "%dns_ch%"=="2" goto set_google
-if "%dns_ch%"=="3" goto set_quad9
-if "%dns_ch%"=="4" goto set_adguard
-if "%dns_ch%"=="5" goto set_default
-goto change_dns
-
-:set_cloudflare
-echo.
-echo %YELLOW%Applying Cloudflare DNS...%RESET%
-powershell -NoProfile -Command "Get-NetAdapter | Where-Object {$_.Status -eq 'Up'} | Set-DnsClientServerAddress -ServerAddresses ('1.1.1.1','1.0.0.1')" >nul 2>&1
-ipconfig /flushdns >nul 2>&1
-echo.
-echo %GREEN%[OK] Cloudflare DNS Applied Successfully!%RESET%
-call :safe_pause
-goto change_dns
-
-:set_google
-echo.
-echo %YELLOW%Applying Google DNS...%RESET%
-powershell -NoProfile -Command "Get-NetAdapter | Where-Object {$_.Status -eq 'Up'} | Set-DnsClientServerAddress -ServerAddresses ('8.8.8.8','8.8.4.4')" >nul 2>&1
-ipconfig /flushdns >nul 2>&1
-echo.
-echo %GREEN%[OK] Google DNS Applied Successfully!%RESET%
-call :safe_pause
-goto change_dns
-
-:set_quad9
-echo.
-echo %YELLOW%Applying Quad9 Secure DNS...%RESET%
-powershell -NoProfile -Command "Get-NetAdapter | Where-Object {$_.Status -eq 'Up'} | Set-DnsClientServerAddress -ServerAddresses ('9.9.9.9','149.112.112.112')" >nul 2>&1
-ipconfig /flushdns >nul 2>&1
-echo.
-echo %GREEN%[OK] Quad9 Secure DNS Applied Successfully!%RESET%
-call :safe_pause
-goto change_dns
-
-:set_adguard
-echo.
-echo %YELLOW%Applying AdGuard DNS (Ad-Block)...%RESET%
-powershell -NoProfile -Command "Get-NetAdapter | Where-Object {$_.Status -eq 'Up'} | Set-DnsClientServerAddress -ServerAddresses ('94.140.14.14','94.140.15.15')" >nul 2>&1
-ipconfig /flushdns >nul 2>&1
-echo.
-echo %GREEN%[OK] AdGuard DNS Applied! Ads will be blocked.%RESET%
-call :safe_pause
-goto change_dns
-
-:set_default
-echo.
-echo %YELLOW%Restoring Default DNS Settings (DHCP)...%RESET%
-powershell -NoProfile -Command "Get-NetAdapter | Where-Object {$_.Status -eq 'Up'} | Set-DnsClientServerAddress -ResetServerAddresses" >nul 2>&1
-ipconfig /flushdns >nul 2>&1
-echo.
-echo %GREEN%[OK] DNS Restored to Default Successfully!%RESET%
-call :safe_pause
-goto change_dns
+call :run_system change_dns
+goto menu_advanced
 
 :menu_apps
-if defined WRTP_GUI exit
+if defined WRTP_GUI exit %WRTP_RC%
 cls
 echo %CYAN%====================================================%RESET%
 echo %GREEN%       Silent Applications Installer ^& Manager%RESET%
@@ -2450,6 +999,7 @@ echo %CYAN%[R] Restore Apps From Backup (Import)%RESET%
 echo %RED%[0] Back to Main Menu%RESET%
 echo.
 echo %CYAN%----------------------------------------------------%RESET%
+set "app_ch="
 set /p "app_ch=%YELLOW%Choose Option Number: %RESET%"
 
 if "%app_ch%"=="0" goto menu
@@ -2463,7 +1013,7 @@ if "%app_ch%"=="3" goto install_core_runtimes
 
 if "%app_ch%"=="4" set "app_id=Google.Chrome" & goto install_silent
 if "%app_ch%"=="5" set "app_id=Mozilla.Firefox" & goto install_silent
-if "%app_ch%"=="6" set "app_id=XP8C9QZMS2PC1T" & goto install_silent
+if "%app_ch%"=="6" set "app_id=Brave.Brave" & goto install_silent
 if "%app_ch%"=="7" set "app_id=Tonec.InternetDownloadManager" & goto install_silent
 if "%app_ch%"=="8" set "app_id=Discord.Discord" & goto install_silent
 if "%app_ch%"=="9" set "app_id=Zoom.Zoom" & goto install_silent
@@ -2477,144 +1027,147 @@ if "%app_ch%"=="16" set "app_id=VideoLAN.VLC" & goto install_silent
 goto menu_apps
 
 :backup_apps_list
-call :ensure_winget
+set "WRTP_RC=2"
+call :ensure_winget || goto menu_apps
 cls
 echo %CYAN%====================================================%RESET%
-echo %GREEN%          Backing Up Installed Apps List%RESET%
+echo %GREEN%          Back Up the List of Installed Apps%RESET%
 echo %CYAN%====================================================%RESET%
 echo.
-echo %WHITE%Enter the full path where you want to save the backup file.%RESET%
-echo %WHITE%Example: %CYAN%D:\%RESET%
-echo %WHITE%Leave empty to use the default location.%RESET%
+set "backup_path="
+set "backup_default=%USERPROFILE%\Documents\WinRTP\apps_backup.json"
+echo %WHITE%Folder or file for the backup. Example: %CYAN%D:\%RESET%
+echo %WHITE%Press Enter for:%RESET% %backup_default%
 echo.
-set /p "backup_path=%YELLOW%Save Path: %RESET%"
-
-if "%backup_path%"=="" set "backup_path=C:\WinRTP\apps_backup.json"
-
-if "%backup_path:~-1%"==":" set "backup_path=%backup_path%\"
-
-if "%backup_path:~-1%"=="\" (
-    set "backup_path=%backup_path%apps_backup.json"
+set /p "backup_path=%YELLOW%Save to: %RESET%"
+if not defined backup_path set "backup_path=%backup_default%"
+call :json_path backup_path
+for %%F in ("%backup_path%") do if not exist "%%~dpF" mkdir "%%~dpF" >nul 2>&1
+echo.
+echo %YELLOW%Saving the list, please wait...%RESET%
+if exist "%backup_path%.new" del /q "%backup_path%.new" >nul 2>&1
+"%WRTP_WINGET%" export -o "%backup_path%.new" --source winget --accept-source-agreements
+set "WRTP_RC=1"
+if exist "%backup_path%.new" move /y "%backup_path%.new" "%backup_path%" >nul 2>&1 && set "WRTP_RC=0"
+echo.
+if "%WRTP_RC%"=="0" (
+    echo %GREEN%[OK] The list was saved:%RESET% "%backup_path%"
+    echo %WHITE%It holds the names of the apps that Winget can install again, not their files or settings.%RESET%
 ) else (
-    echo %backup_path%| findstr /i /e "\.json" >nul
-    if errorlevel 1 set "backup_path=%backup_path%\apps_backup.json"
+    echo %RED%[X] The list was not saved. Check the folder and the internet connection.%RESET%
 )
-
-for %%F in ("%backup_path%") do set "backup_dir=%%~dpF"
-if not exist "%backup_dir%" mkdir "%backup_dir%" >nul 2>&1
-
-echo.
-echo %YELLOW%Exporting your installed apps list, please wait...%RESET%
-winget export -o "%backup_path%" --accept-source-agreements >nul 2>&1
-
-if exist "%backup_path%" (
-    echo.
-    echo %GREEN%[OK] Backup saved successfully to:%RESET%
-    echo %WHITE%%backup_path%%RESET%
-) else (
-    echo.
-    echo %RED%[X] Backup failed. Please check the path and your internet connection.%RESET%
-)
-echo.
 call :safe_pause
 goto menu_apps
 
 :restore_apps_list
-call :ensure_winget
+set "WRTP_RC=2"
+call :ensure_winget || goto menu_apps
 cls
 echo %CYAN%====================================================%RESET%
-echo %GREEN%          Restoring Apps From Backup%RESET%
+echo %GREEN%          Install the Apps From a Backup%RESET%
 echo %CYAN%====================================================%RESET%
 echo.
-echo %WHITE%Enter the full path of the backup file to restore from.%RESET%
-echo %WHITE%Example: %CYAN%D:\Backups\apps_backup.json%RESET%
-echo %WHITE%Leave empty to use the default location.%RESET%
+set "restore_path="
+set "restore_default=%USERPROFILE%\Documents\WinRTP\apps_backup.json"
+:: Versions up to 2.2 saved the list here
+if not exist "%restore_default%" if exist "C:\WinRTP\apps_backup.json" set "restore_default=C:\WinRTP\apps_backup.json"
+echo %WHITE%File of the backup. Example: %CYAN%D:\Backups\apps_backup.json%RESET%
+echo %WHITE%Press Enter for:%RESET% %restore_default%
 echo.
-set /p "restore_path=%YELLOW%Backup File Path: %RESET%"
-
-if "%restore_path%"=="" set "restore_path=C:\WinRTP\apps_backup.json"
-
-if "%restore_path:~-1%"==":" set "restore_path=%restore_path%\"
-
-if "%restore_path:~-1%"=="\" (
-    set "restore_path=%restore_path%apps_backup.json"
-) else (
-    echo %restore_path%| findstr /i /e "\.json" >nul
-    if errorlevel 1 set "restore_path=%restore_path%\apps_backup.json"
-)
-
+set /p "restore_path=%YELLOW%File: %RESET%"
+if not defined restore_path set "restore_path=%restore_default%"
+call :json_path restore_path
+echo.
 if not exist "%restore_path%" (
-    echo.
-    echo %RED%[X] No backup file found at:%RESET%
-    echo %WHITE%%restore_path%%RESET%
-    echo.
+    echo %RED%[X] There is no backup file here:%RESET% "%restore_path%"
+    set "WRTP_RC=1"
     call :safe_pause
     goto menu_apps
 )
-
+echo %YELLOW%Installing the apps of this list. This can take a while...%RESET%
 echo.
-echo %YELLOW%Installing all apps from your backup list...%RESET%
-echo %WHITE%This may take a while depending on how many apps you have.%RESET%
+"%WRTP_WINGET%" import -i "%restore_path%" --accept-source-agreements --accept-package-agreements
+set "winget_rc=%errorlevel%"
+:: The errors of winget are negative numbers, so "if errorlevel 1" would not see them
+set "WRTP_RC=4"
+if "%winget_rc%"=="0" set "WRTP_RC=0"
 echo.
-winget import -i "%restore_path%" --accept-source-agreements --accept-package-agreements
-
-echo.
-echo %GREEN%[OK] Restore process completed!%RESET%
-echo %WHITE%Please check above for any apps that failed to install.%RESET%
+if "%WRTP_RC%"=="0" (
+    echo %GREEN%[OK] All apps of the list are installed.%RESET%
+) else (
+    echo %YELLOW%[!] Some apps were not installed. Read the text above.%RESET%
+)
 call :safe_pause
 goto menu_apps
 
+:json_path
+:: Takes the quotes away and adds the file name when only a folder was given
+call set "json_tmp=%%%~1%%"
+set "json_tmp=%json_tmp:"=%"
+if /i not "%json_tmp:~-5%"==".json" (
+    if not "%json_tmp:~-1%"=="\" set "json_tmp=%json_tmp%\"
+)
+if /i not "%json_tmp:~-5%"==".json" set "json_tmp=%json_tmp%apps_backup.json"
+set "%~1=%json_tmp%"
+goto :eof
+
 :install_core_runtimes
-call :ensure_winget
+set "WRTP_RC=2"
+call :ensure_winget || goto menu_apps
 cls
 echo %CYAN%====================================================%RESET%
 echo %YELLOW%      Installing ALL Core ^& Legacy Runtimes%RESET%
 echo %CYAN%====================================================%RESET%
 echo %WHITE%This will install: Modern ^& Legacy Visual C++, DirectX,%RESET%
-echo %WHITE%.NET 8, WebView2, XNA Framework, and Java JRE.%RESET%
+echo %WHITE%.NET 8, WebView2, XNA Framework, and Java from Oracle.%RESET%
+echo %WHITE%Oracle Java is free for personal use. At work, check its licence first.%RESET%
+echo.
+choice /c YN /n /m "Install all 13? (Y/N): "
+if errorlevel 2 goto menu_apps
 echo.
 echo %RED%[!] Please wait, this might take up to 10 minutes...%RESET%
 echo.
 
 set "fail_count=0"
+set "pkg_restart="
 for %%r in (Microsoft.VCRedist.2015+.x64 Microsoft.VCRedist.2015+.x86 Microsoft.VCRedist.2013.x64 Microsoft.VCRedist.2013.x86 Microsoft.VCRedist.2012.x64 Microsoft.VCRedist.2012.x86 Microsoft.VCRedist.2010.x64 Microsoft.VCRedist.2010.x86 Microsoft.DirectX Microsoft.DotNet.DesktopRuntime.8 Microsoft.EdgeWebView2Runtime Microsoft.XNARedist Oracle.JavaRuntimeEnvironment) do call :install_pkg %%r
 
 echo.
 if %fail_count% equ 0 (
-    echo %GREEN%[OK] All Core and Legacy Runtimes Installed Successfully!%RESET%
-    echo %WHITE%Your PC is now ready for most games and heavy software.%RESET%
+    set "WRTP_RC=0"
+    echo %GREEN%[OK] All runtimes are installed.%RESET%
+    if defined pkg_restart set "WRTP_RC=3"
+    if defined pkg_restart echo %YELLOW%Restart the PC to finish.%RESET%
 ) else (
-    echo %YELLOW%[!] Finished, but some packages failed to install. Failed count: %fail_count%%RESET%
+    set "WRTP_RC=4"
+    echo %YELLOW%[!] %fail_count% of 13 runtimes could not be installed.%RESET%
     echo %WHITE%Check your internet connection and try again.%RESET%
 )
 call :safe_pause
 goto menu_apps
 
 :install_silent
-call :ensure_winget
+set "WRTP_RC=2"
+call :ensure_winget || goto menu_apps
 echo.
 echo %YELLOW%Installing %app_id% Silently... Please wait...%RESET%
-winget install --id "%app_id%" --silent --accept-source-agreements --accept-package-agreements --source winget
-if %errorlevel% equ 0 (
-    echo.
-    echo %GREEN%[OK] Installed Successfully!%RESET%
-) else (
-    echo.
-    echo %RED%[X] Failed to install or already installed.%RESET%
-)
+"%WRTP_WINGET%" install --id "%app_id%" --silent --accept-source-agreements --accept-package-agreements --source winget
+call :winget_result %errorlevel%
 call :safe_pause
 goto menu_apps
 
 :install_all_apps
+set "WRTP_RC=2"
 cls
-call :ensure_winget
+call :ensure_winget || goto menu_apps
 call :run_apps_engine menu
 call :safe_pause
 goto menu_apps
 
 :apps_bundle
+set "WRTP_RC=2"
 cls
-call :ensure_winget
+call :ensure_winget || goto menu_apps
 if defined app_id (
     call :run_apps_engine install "%app_id%"
 ) else (
@@ -2633,6 +1186,7 @@ if "%~1"=="install" (
 ) else (
     powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0WinRTP-Apps.ps1" -Action menu
 )
+set "WRTP_RC=%errorlevel%"
 goto :eof
 
 :open_gui
@@ -2646,7 +1200,7 @@ start "" powershell -NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden 
 exit
 
 :menu_techtools
-if defined WRTP_GUI exit
+if defined WRTP_GUI exit %WRTP_RC%
 cls
 echo %CYAN%====================================================%RESET%
 echo %GREEN%                 Technician Tools%RESET%
@@ -2729,6 +1283,7 @@ if not exist "%~dp0WinRTP-Tools.ps1" (
     goto :eof
 )
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0WinRTP-Tools.ps1" -Action %~1
+set "WRTP_RC=%errorlevel%"
 goto :eof
 
 :laptop_test
@@ -2741,9 +1296,9 @@ echo %GREEN%Opening the Laptop Test window...%RESET%
 start "" /min powershell -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0WinRTP-LaptopTest.ps1"
 goto menu
 
-
 :apps_uninstaller_wizard
-call :ensure_winget
+set "WRTP_RC=2"
+call :ensure_winget || goto menu_apps
 cls
 echo %CYAN%====================================================%RESET%
 echo %RED%             Applications Silent Uninstaller%RESET%
@@ -2751,8 +1306,7 @@ echo %CYAN%====================================================%RESET%
 echo.
 echo %YELLOW%Loading installed applications list... Please wait...%RESET%
 echo.
-
-winget list
+"%WRTP_WINGET%" list
 echo.
 echo %CYAN%====================================================%RESET%
 echo %WHITE%Please copy and paste the %GREEN%ID%WHITE% or %GREEN%Name%WHITE% of the app you want to delete from the list above.%RESET%
@@ -2760,32 +1314,24 @@ echo %WHITE%Example: %CYAN%Google.Chrome%WHITE% or %CYAN%EpicGamesLauncher%RESET
 echo %RED%[0] Cancel and Back%RESET%
 echo %CYAN%====================================================%RESET%
 echo.
+set "un_app_id="
 set /p "un_app_id=%YELLOW%Enter App ID or Name App to UNINSTALL: %RESET%"
-
 if "%un_app_id%"=="0" goto menu_apps
-if "%un_app_id%"=="" goto apps_uninstaller_wizard
-
+if not defined un_app_id goto menu_apps
 echo.
-echo %RED%[!] Uninstalling %un_app_id% from its roots... Please wait...%RESET%
-
-winget uninstall --id "%un_app_id%" --silent --purge
-if %errorlevel% neq 0 (
-    winget uninstall "%un_app_id%" --silent --purge
-)
-
-if %errorlevel% equ 0 (
-    echo.
-    echo %GREEN%[OK] %un_app_id% Uninstalled and Cleaned Successfully!%RESET%
-) else (
-    echo.
-    echo %RED%[X] Failed to uninstall. Please make sure you copied the Name/ID correctly.%RESET%
-)
+choice /c YN /n /m "Uninstall %un_app_id%? Its settings can be removed too. (Y/N): "
+if errorlevel 2 goto menu_apps
+echo.
+echo %YELLOW%Uninstalling %un_app_id%. Please wait...%RESET%
+"%WRTP_WINGET%" uninstall --id "%un_app_id%" --exact --silent
+if not "%errorlevel%"=="0" "%WRTP_WINGET%" uninstall "%un_app_id%" --silent
+call :winget_result %errorlevel%
 call :safe_pause
 goto menu_apps
 
-
 :apps_updater_wizard
-call :ensure_winget
+set "WRTP_RC=2"
+call :ensure_winget || goto menu_apps
 cls
 echo %CYAN%====================================================%RESET%
 echo %GREEN%             Applications Updater Wizard%RESET%
@@ -2794,7 +1340,7 @@ echo.
 echo %YELLOW%Checking for available updates... Please wait...%RESET%
 echo.
 
-winget upgrade --source winget
+"%WRTP_WINGET%" upgrade --source winget
 echo.
 echo %CYAN%====================================================%RESET%
 echo %GREEN%[1]%RESET% Update ALL Apps Automatically
@@ -2802,6 +1348,7 @@ echo %GREEN%[2]%RESET% Update a Specific App (By entering its ID)
 echo %RED%[0]%RESET% Cancel and Back
 echo %CYAN%====================================================%RESET%
 echo.
+set "up_choice="
 set /p "up_choice=%YELLOW%Enter your choice: %RESET%"
 
 if "%up_choice%"=="0" goto menu_apps
@@ -2810,9 +1357,8 @@ if "%up_choice%"=="" goto menu_apps
 if "%up_choice%"=="1" (
     echo.
     echo %YELLOW%Updating ALL applications silently...%RESET%
-    winget upgrade --all --silent --accept-source-agreements --accept-package-agreements --source winget
-    echo.
-    echo %GREEN%[OK] Bulk Update Process Completed!%RESET%
+    "%WRTP_WINGET%" upgrade --all --silent --accept-source-agreements --accept-package-agreements --source winget
+    call :winget_updated
     call :safe_pause
     goto menu_apps
 )
@@ -2825,30 +1371,28 @@ echo.
 echo %WHITE%Please copy and paste the %GREEN%ID%WHITE% of the app you want to update from the list above.%RESET%
 echo %WHITE%Example: %CYAN%Google.Chrome%RESET%
 echo.
+set "single_up_id="
 set /p "single_up_id=%YELLOW%Enter App ID: %RESET%"
 
 if "%single_up_id%"=="" goto apps_updater_wizard
 
 echo.
 echo %YELLOW%Updating %single_up_id% Silently...%RESET%
-winget upgrade --id "%single_up_id%" --silent --accept-source-agreements --accept-package-agreements --source winget
-if %errorlevel% equ 0 (
-    echo.
-    echo %GREEN%[OK] %single_up_id% Updated Successfully!%RESET%
-) else (
-    echo.
-    echo %RED%[X] Failed to update. Please check if the ID is correct.%RESET%
-)
+"%WRTP_WINGET%" upgrade --id "%single_up_id%" --silent --accept-source-agreements --accept-package-agreements --source winget
+call :winget_result %errorlevel%
 call :safe_pause
+if defined WRTP_GUI goto menu_apps
 goto apps_updater_wizard
 
 :search_install_app
-call :ensure_winget
+set "WRTP_RC=2"
+call :ensure_winget || goto menu_apps
 cls
 echo %CYAN%====================================================%RESET%
 echo %GREEN%          Search ^& Install Custom Application%RESET%
 echo %CYAN%====================================================%RESET%
 echo.
+set "custom_app="
 set /p "custom_app=%YELLOW%Type the name of the app you want to search: %RESET%"
 
 if "%custom_app%"=="" goto menu_apps
@@ -2858,7 +1402,7 @@ echo %YELLOW%Searching for "%custom_app%" in Microsoft Database...%RESET%
 echo %CYAN%----------------------------------------------------%RESET%
 echo.
 
-winget search "%custom_app%" --source winget
+"%WRTP_WINGET%" search "%custom_app%" --source winget
 if %errorlevel% neq 0 (
     echo.
     echo %RED%[X] No applications found with the name "%custom_app%".%RESET%
@@ -2874,6 +1418,7 @@ echo %RED%[0] Cancel and Back%RESET%
 echo %CYAN%----------------------------------------------------%RESET%
 echo.
 
+set "app_id_choice="
 set /p "app_id_choice=%YELLOW%Enter the App ID to Install: %RESET%"
 
 if "%app_id_choice%"=="0" goto menu_apps
@@ -2881,28 +1426,33 @@ if "%app_id_choice%"=="" goto menu_apps
 
 echo.
 echo %YELLOW%Installing %app_id_choice% Silently... Please wait...%RESET%
-winget install --id "%app_id_choice%" --silent --accept-source-agreements --accept-package-agreements --source winget
+"%WRTP_WINGET%" install --id "%app_id_choice%" --silent --accept-source-agreements --accept-package-agreements --source winget
 
-if %errorlevel% equ 0 (
-    echo.
-    echo %GREEN%[OK] %app_id_choice% Installed Successfully!%RESET%
-) else (
-    echo.
-    echo %RED%[X] Failed to install. Please make sure you copied the ID correctly.%RESET%
-)
+call :winget_result %errorlevel%
 call :safe_pause
 goto menu_apps
+
+:open_msc
+:: Started with their program by full path. What belongs to ".msc" files can be changed by every program.
+if exist "%SystemRoot%\System32\%~1" (
+    start "" "%SystemRoot%\System32\mmc.exe" "%SystemRoot%\System32\%~1"
+    exit /b 0
+)
+echo %RED%[X] %~1 is not part of this edition of Windows.%RESET%
+set "WRTP_RC=1"
+call :safe_pause
+exit /b 1
 
 :open_taskmgr
 start taskmgr
 goto menu_maintenance
 
 :open_services
-start services.msc
+call :open_msc services.msc
 goto menu_maintenance
 
 :open_devicemgr
-start devmgmt.msc
+call :open_msc devmgmt.msc
 goto menu_maintenance
 
 :open_diskcleanup
@@ -2918,7 +1468,7 @@ start regedit
 goto menu_maintenance
 
 :open_startup
-start shell:startup
+"%SystemRoot%\explorer.exe" "shell:startup"
 goto menu_maintenance
 
 :open_resmon
@@ -2926,7 +1476,7 @@ start resmon
 goto menu_maintenance
 
 :open_eventviewer
-start eventvwr.msc
+call :open_msc eventvwr.msc
 goto menu_maintenance
 
 :open_reliability
@@ -2938,11 +1488,11 @@ start control admintools
 goto menu_maintenance
 
 :open_programs
-start appwiz.cpl
+start "" "%SystemRoot%\System32\control.exe" appwiz.cpl
 goto menu_maintenance
 
 :open_networkreset
-start ms-settings:network-status
+"%SystemRoot%\explorer.exe" "ms-settings:network-status"
 goto menu_maintenance
 
 :open_dxdiag
@@ -2954,11 +1504,11 @@ start msinfo32
 goto menu_maintenance
 
 :open_temp
-start %temp%
+"%SystemRoot%\explorer.exe" "%temp%"
 goto menu_maintenance
 
 :open_advancedsys
-start sysdm.cpl
+start "" "%SystemRoot%\System32\control.exe" sysdm.cpl
 goto menu_maintenance
 
 :open_memorydiag
@@ -2966,39 +1516,39 @@ mdsched.exe
 goto menu_maintenance
 
 :open_diskmgmt
-start diskmgmt.msc
+call :open_msc diskmgmt.msc
 goto menu_maintenance
 
 :open_compmgmt
-start compmgmt.msc
+call :open_msc compmgmt.msc
 goto menu_maintenance
 
 :open_gpedit
-start gpedit.msc
+call :open_msc gpedit.msc
 goto menu_maintenance
 
 :open_powercfg
-start powercfg.cpl
+start "" "%SystemRoot%\System32\control.exe" powercfg.cpl
 goto menu_maintenance
 
 :open_soundcpl
-start mmsys.cpl
+start "" "%SystemRoot%\System32\control.exe" mmsys.cpl
 goto menu_maintenance
 
 :open_ncpa
-start ncpa.cpl
+start "" "%SystemRoot%\System32\control.exe" ncpa.cpl
 goto menu_maintenance
 
 :open_taskschd
-start taskschd.msc
+call :open_msc taskschd.msc
 goto menu_maintenance
 
 :open_firewall
-start wf.msc
+call :open_msc wf.msc
 goto menu_maintenance
 
 :open_lusrmgr
-start lusrmgr.msc
+call :open_msc lusrmgr.msc
 goto menu_maintenance
 
 :open_netplwiz
@@ -3006,591 +1556,123 @@ start netplwiz
 goto menu_maintenance
 
 :open_perfmon
-start perfmon.msc
+call :open_msc perfmon.msc
 goto menu_maintenance
 
 :open_wusettings
-start ms-settings:windowsupdate
+"%SystemRoot%\explorer.exe" "ms-settings:windowsupdate"
 goto menu_maintenance
 
 :add_user
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%               Add New User Account%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-echo %RED%[0]%RESET% Cancel and Back
-echo %CYAN%----------------------------------------------------%RESET%
-set /p "new_usr=%YELLOW%Enter new username (no spaces): %RESET%"
-
-if "%new_usr%"=="0" goto menu_users
-if "%new_usr%"=="" goto menu_users
-
-set /p "new_pass=%YELLOW%Enter password (leave blank for no password): %RESET%"
-echo.
-echo %YELLOW%Creating user '%new_usr%'...%RESET%
-net user "%new_usr%" "%new_pass%" /add >nul 2>&1
-
-if %errorlevel% equ 0 (
-    echo %GREEN%[OK] User '%new_usr%' created successfully!%RESET%
-) else (
-    echo %RED%[X] Failed to create user. It might already exist or the name is invalid.%RESET%
-)
-echo.
-call :safe_pause
+call :run_system add_user
 goto menu_users
-
 
 :delete_user
-cls
-echo %CYAN%====================================================%RESET%
-echo %RED%                Delete User Account%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-call :show_users_list
-echo %RED%[!] WARNING: This action cannot be undone.%RESET%
-echo %RED%[0]%RESET% Cancel and Back
-echo %CYAN%----------------------------------------------------%RESET%
-set /p "del_usr=%YELLOW%Enter the username to DELETE: %RESET%"
-
-if "%del_usr%"=="0" goto menu_users
-if "%del_usr%"=="" goto menu_users
-
-echo.
-echo %YELLOW%Attempting to delete user '%del_usr%'...%RESET%
-net user "%del_usr%" /delete >nul 2>&1
-
-if %errorlevel% equ 0 (
-    echo %GREEN%[OK] User '%del_usr%' deleted successfully!%RESET%
-) else (
-    echo %RED%[X] Failed to delete user. Make sure the name is correct.%RESET%
-    echo %WHITE%Note: You cannot delete the account you are currently logged into.%RESET%
-)
-echo.
-call :safe_pause
+call :run_system delete_user
 goto menu_users
-
 
 :rename_user
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%               Rename User Account%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-call :show_users_list
-echo %RED%[0]%RESET% Cancel and Back
-echo %CYAN%----------------------------------------------------%RESET%
-set /p "old_name=%YELLOW%Enter the CURRENT username: %RESET%"
-
-if "%old_name%"=="0" goto menu_users
-if "%old_name%"=="" goto menu_users
-
-set /p "new_name=%YELLOW%Enter the NEW username: %RESET%"
-
-if "%new_name%"=="0" goto menu_users
-if "%new_name%"=="" goto menu_users
-
-echo.
-echo %YELLOW%Renaming '%old_name%' to '%new_name%'...%RESET%
-wmic useraccount where name="%old_name%" rename "%new_name%" >nul 2>&1
-if %errorlevel% neq 0 (
-    powershell -NoProfile -Command "Rename-LocalUser -Name '%old_name%' -NewName '%new_name%'" >nul 2>&1
-)
-
-if %errorlevel% equ 0 (
-    echo %GREEN%[OK] Success! User '%old_name%' is now named '%new_name%'.%RESET%
-) else (
-    echo %RED%[X] Failed to rename user. Make sure the current username is correct.%RESET%
-)
-echo.
-call :safe_pause
+call :run_system rename_user
 goto menu_users
-
 
 :change_password
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%              Change User Password%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-call :show_users_list
-echo %RED%[0]%RESET% Cancel and Back
-echo %CYAN%----------------------------------------------------%RESET%
-set /p "target_usr=%YELLOW%Enter the username: %RESET%"
-
-if "%target_usr%"=="0" goto menu_users
-if "%target_usr%"=="" goto menu_users
-
-set /p "target_pass=%YELLOW%Enter the NEW password (leave blank to remove): %RESET%"
-echo.
-echo %YELLOW%Changing password for '%target_usr%'...%RESET%
-net user "%target_usr%" "%target_pass%" >nul 2>&1
-
-if %errorlevel% equ 0 (
-    echo %GREEN%[OK] Password changed successfully for '%target_usr%'!%RESET%
-) else (
-    echo %RED%[X] Failed. Make sure you typed the username correctly.%RESET%
-)
-echo.
-call :safe_pause
+call :run_system change_password
 goto menu_users
-
 
 :grant_admin
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%         Grant Administrator Privileges%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-call :show_users_list
-echo %RED%[0]%RESET% Cancel and Back
-echo %CYAN%----------------------------------------------------%RESET%
-set /p "admin_usr=%YELLOW%Enter the username to promote to Admin: %RESET%"
-
-if "%admin_usr%"=="0" goto menu_users
-if "%admin_usr%"=="" goto menu_users
-
-echo.
-echo %YELLOW%Promoting '%admin_usr%' to Administrator...%RESET%
-set "AdminGroup="
-for /f "delims=" %%G in ('powershell -NoProfile -Command "(Get-LocalGroup | Where-Object { $_.SID -eq 'S-1-5-32-544' }).Name"') do set "AdminGroup=%%G"
-
-net localgroup "%AdminGroup%" "%admin_usr%" /add >nul 2>&1
-
-if %errorlevel% equ 0 (
-    echo %GREEN%[OK] Success! User '%admin_usr%' is now an Administrator.%RESET%
-) else (
-    echo %RED%[X] Failed. User might already be an admin, or the name is incorrect.%RESET%
-)
-echo.
-call :safe_pause
+call :run_system grant_admin
 goto menu_users
-
 
 :revoke_admin
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%      Revoke Administrator Privileges (Demote)%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-call :show_users_list
-echo %RED%[0]%RESET% Cancel and Back
-echo %CYAN%----------------------------------------------------%RESET%
-set /p "std_usr=%YELLOW%Enter the username to demote to Standard: %RESET%"
-
-if "%std_usr%"=="0" goto menu_users
-if "%std_usr%"=="" goto menu_users
-
-echo.
-echo %YELLOW%Removing '%std_usr%' from Administrators...%RESET%
-set "AdminGroup="
-for /f "delims=" %%G in ('powershell -NoProfile -Command "(Get-LocalGroup | Where-Object { $_.SID -eq 'S-1-5-32-544' }).Name"') do set "AdminGroup=%%G"
-
-net localgroup "%AdminGroup%" "%std_usr%" /delete >nul 2>&1
-
-if %errorlevel% equ 0 (
-    echo %GREEN%[OK] Success! User '%std_usr%' is now a Standard User.%RESET%
-) else (
-    echo %RED%[X] Failed. User might not be an admin, or the name is incorrect.%RESET%
-    echo %WHITE%Note: You cannot demote the built-in Administrator account.%RESET%
-)
-echo.
-call :safe_pause
+call :run_system revoke_admin
 goto menu_users
-
 
 :hide_account
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%          Hide Account from Login Screen%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-call :show_users_list
-echo %RED%[0]%RESET% Cancel and Back
-echo %CYAN%----------------------------------------------------%RESET%
-set /p "hide_usr=%YELLOW%Enter the username to hide: %RESET%"
-
-if "%hide_usr%"=="0" goto menu_users
-if "%hide_usr%"=="" goto menu_users
-
-echo.
-echo %YELLOW%Hiding user '%hide_usr%'...%RESET%
-reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList" /v "%hide_usr%" /t REG_DWORD /d 0 /f >nul 2>&1
-
-echo %GREEN%[OK] User '%hide_usr%' is now hidden from the login screen!%RESET%
-echo %WHITE%Note: To login to this account, you will need to type its name manually.%RESET%
-echo.
-call :safe_pause
+call :run_system hide_account
 goto menu_users
-
 
 :unhide_account
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%        Show Hidden Account on Login Screen%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-call :show_users_list
-echo %RED%[0]%RESET% Cancel and Back
-echo %CYAN%----------------------------------------------------%RESET%
-set /p "unhide_usr=%YELLOW%Enter the username to show (unhide): %RESET%"
-
-if "%unhide_usr%"=="0" goto menu_users
-if "%unhide_usr%"=="" goto menu_users
-
-echo.
-echo %YELLOW%Restoring user '%unhide_usr%' to the login screen...%RESET%
-reg delete "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList" /v "%unhide_usr%" /f >nul 2>&1
-
-echo %GREEN%[OK] User '%unhide_usr%' is now visible on the login screen again!%RESET%
-echo.
-call :safe_pause
+call :run_system unhide_account
 goto menu_users
-
 
 :toggle_user_status
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%         Freeze / Unfreeze User Account%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-call :show_users_list
-echo %RED%[0]%RESET% Cancel and Back
-echo %CYAN%----------------------------------------------------%RESET%
-set /p "status_usr=%YELLOW%Enter the username: %RESET%"
-
-if "%status_usr%"=="0" goto menu_users
-if "%status_usr%"=="" goto menu_users
-
-echo.
-echo %CYAN%----------------------------------------------------%RESET%
-echo %WHITE%[1]%RESET% Freeze Account (Disable from Login)
-echo %WHITE%[2]%RESET% Unfreeze Account (Enable for Login)
-echo %RED%[0]%RESET% Cancel
-echo %CYAN%----------------------------------------------------%RESET%
-set /p "status_ch=%YELLOW%Choose action: %RESET%"
-
-if "%status_ch%"=="1" (
-    net user "%status_usr%" /active:no >nul 2>&1
-    echo.
-    echo %GREEN%[OK] Account '%status_usr%' is now FROZEN and Disabled.%RESET%
-    echo.
-    call :safe_pause
-    goto menu_users
-)
-if "%status_ch%"=="2" (
-    net user "%status_usr%" /active:yes >nul 2>&1
-    echo.
-    echo %GREEN%[OK] Account '%status_usr%' is now ACTIVE and Enabled.%RESET%
-    echo.
-    call :safe_pause
-    goto menu_users
-)
+call :run_system toggle_user_status
 goto menu_users
-
 
 :toggle_builtin_admin
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%          Toggle Built-in Administrator%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-echo %WHITE%Locating the exact Built-in Administrator name for your OS language...%RESET%
-set "BuiltInAdmin="
-for /f "delims=" %%G in ('powershell -NoProfile -Command "(Get-LocalUser | Where-Object { $_.SID -like '*-500' }).Name"') do set "BuiltInAdmin=%%G"
-
-if "%BuiltInAdmin%"=="" (
-    echo %RED%[X] Error: Could not locate the Built-in Administrator account.%RESET%
-    call :safe_pause
-    goto menu_users
-)
-
-echo %YELLOW%Found Built-in Admin: %BuiltInAdmin%%RESET%
-echo.
-echo %CYAN%----------------------------------------------------%RESET%
-echo %WHITE%[1]%RESET% Enable Built-in Administrator
-echo %WHITE%[2]%RESET% Disable Built-in Administrator
-echo %RED%[0]%RESET% Cancel
-echo %CYAN%----------------------------------------------------%RESET%
-set /p "admin_ch=%YELLOW%Choose action: %RESET%"
-
-if "%admin_ch%"=="1" (
-    net user "%BuiltInAdmin%" /active:yes >nul 2>&1
-    echo.
-    echo %GREEN%[OK] Built-in Administrator is now ENABLED!%RESET%
-    echo.
-    call :safe_pause
-    goto menu_users
-)
-if "%admin_ch%"=="2" (
-    net user "%BuiltInAdmin%" /active:no >nul 2>&1
-    echo.
-    echo %GREEN%[OK] Built-in Administrator is now DISABLED!%RESET%
-    echo.
-    call :safe_pause
-    goto menu_users
-)
+call :run_system toggle_builtin_admin
 goto menu_users
 
-
 :user_info
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%            Detailed User Information%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-call :show_users_list
-echo %RED%[0]%RESET% Cancel and Back
-echo %CYAN%----------------------------------------------------%RESET%
-set /p "info_usr=%YELLOW%Enter the username to view details: %RESET%"
-
-if "%info_usr%"=="0" goto menu_users
-if "%info_usr%"=="" goto menu_users
-
-cls
-echo %CYAN%====================================================%RESET%
-echo %YELLOW%      Report for User: %info_usr%%RESET%
-echo %CYAN%====================================================%RESET%
-echo.
-net user "%info_usr%"
-echo.
-echo %CYAN%====================================================%RESET%
-call :safe_pause
+call :run_system user_info
 goto menu_users
 
 :tweak_menu_delay
-echo.
-echo %YELLOW%Reducing Menu Show Delay to 10ms...%RESET%
-reg add "HKCU\Control Panel\Desktop" /v MenuShowDelay /t REG_SZ /d 10 /f >nul 2>&1
-echo %GREEN%[OK] UI is now snappier!%RESET%
-call :safe_pause
+call :run_system tweak_menu_delay
 goto menu_tweaks
 
 :tweak_win11_menu
-echo.
-echo %YELLOW%Restoring Classic Right-Click Context Menu...%RESET%
-reg add "HKCU\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32" /f /ve >nul 2>&1
-taskkill /f /im explorer.exe >nul 2>&1
-start explorer.exe
-echo %GREEN%[OK] Classic Menu Restored!%RESET%
-call :safe_pause
+call :run_system tweak_win11_menu
 goto menu_tweaks
 
 :tweak_lock_screen
-echo.
-echo %YELLOW%Disabling Windows Lock Screen...%RESET%
-reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\Personalization" /v NoLockScreen /t REG_DWORD /d 1 /f >nul 2>&1
-echo %GREEN%[OK] Lock screen disabled. Windows will now boot directly to the password prompt.%RESET%
-call :safe_pause
+call :run_system tweak_lock_screen
 goto menu_tweaks
 
 :tweak_visuals
-echo.
-echo %YELLOW%Disabling Heavy Visual Effects (Best Performance Mode)...%RESET%
-reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects" /v VisualFXSetting /t REG_DWORD /d 2 /f >nul 2>&1
-echo %GREEN%[OK] Visual effects optimized for maximum performance!%RESET%
-call :safe_pause
+call :run_system tweak_visuals
 goto menu_tweaks
 
 :tweak_network
-echo.
-echo %YELLOW%Disabling Network Throttling ^& Gaming Responsiveness...%RESET%
-reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile" /v NetworkThrottlingIndex /t REG_DWORD /d 4294967295 /f >nul 2>&1
-reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile" /v SystemResponsiveness /t REG_DWORD /d 0 /f >nul 2>&1
-echo %GREEN%[OK] Network restrictions lifted. Ping optimized!%RESET%
-call :safe_pause
+call :run_system tweak_network
 goto menu_tweaks
 
 :tweak_bing
-echo.
-echo %YELLOW%Disabling Bing Web Search in Start Menu...%RESET%
-reg add "HKCU\Software\Policies\Microsoft\Windows\Explorer" /v DisableSearchBoxSuggestions /t REG_DWORD /d 1 /f >nul 2>&1
-reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Search" /v BingSearchEnabled /t REG_DWORD /d 0 /f >nul 2>&1
-taskkill /f /im explorer.exe >nul 2>&1
-start explorer.exe
-echo %GREEN%[OK] Local search is now blazing fast without internet results!%RESET%
-call :safe_pause
+call :run_system tweak_bing
 goto menu_tweaks
 
 :tweak_sysmain
-echo.
-echo %YELLOW%Disabling SysMain (Superfetch) Service...%RESET%
-sc config "SysMain" start=disabled >nul 2>&1
-net stop "SysMain" >nul 2>&1
-echo %GREEN%[OK] SysMain Disabled. 100%% Disk Usage issues should be resolved.%RESET%
-call :safe_pause
+call :run_system tweak_sysmain
 goto menu_tweaks
 
 :tweak_gamedvr
-echo.
-echo %YELLOW%Disabling Game DVR ^& Background Recording...%RESET%
-reg add "HKCU\System\GameConfigStore" /v GameDVR_Enabled /t REG_DWORD /d 0 /f >nul 2>&1
-reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\GameDVR" /v AllowGameDVR /t REG_DWORD /d 0 /f >nul 2>&1
-echo %GREEN%[OK] Game DVR Disabled. Stuttering in games should be reduced!%RESET%
-call :safe_pause
+call :run_system tweak_gamedvr
 goto menu_tweaks
 
 :tweak_mouse
-echo.
-echo %YELLOW%Disabling Mouse Acceleration (Enhance Pointer Precision)...%RESET%
-reg add "HKCU\Control Panel\Mouse" /v MouseSpeed /t REG_SZ /d 0 /f >nul 2>&1
-reg add "HKCU\Control Panel\Mouse" /v MouseThreshold1 /t REG_SZ /d 0 /f >nul 2>&1
-reg add "HKCU\Control Panel\Mouse" /v MouseThreshold2 /t REG_SZ /d 0 /f >nul 2>&1
-echo %GREEN%[OK] Mouse Acceleration Disabled. You now have 100%% Raw Aim Input!%RESET%
-call :safe_pause
+call :run_system tweak_mouse
 goto menu_tweaks
 
 :tweak_hibernation
-echo.
-echo %YELLOW%Disabling Hibernation...%RESET%
-powercfg -h off >nul 2>&1
-echo %GREEN%[OK] Hibernation Disabled. Gigabytes of disk space freed up!%RESET%
-call :safe_pause
+call :run_system tweak_hibernation
 goto menu_tweaks
 
 :tweak_vbs
-echo.
-echo %YELLOW%Disabling Virtualization-Based Security (VBS) ^& Memory Integrity...%RESET%
-reg add "HKLM\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity" /v Enabled /t REG_DWORD /d 0 /f >nul 2>&1
-reg add "HKLM\SYSTEM\CurrentControlSet\Control\DeviceGuard" /v EnableVirtualizationBasedSecurity /t REG_DWORD /d 0 /f >nul 2>&1
-echo %GREEN%[OK] VBS Disabled! Expect higher FPS in Windows 11.%RESET%
-call :safe_pause
+call :run_system tweak_vbs
 goto menu_tweaks
 
 :tweak_power
-echo.
-echo %YELLOW%Enabling Ultimate Performance Power Plan...%RESET%
-set "GUID="
-for /f "delims=" %%a in ('powershell -NoProfile -Command "(powercfg -duplicatescheme e9a42b02-d5df-448d-aa00-03f14749eb61 | Select-String -Pattern '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}').Matches.Value"') do set "GUID=%%a"
-if not "%GUID%"=="" (
-    powercfg -setactive %GUID% >nul 2>&1
-    if not exist "C:\WinRTP" mkdir "C:\WinRTP" >nul 2>&1
-    echo %GUID%>> "C:\WinRTP\UltimateGUIDs.txt"
-)
-echo %GREEN%[OK] Ultimate Performance Mode Enabled!%RESET%
-call :safe_pause
+call :run_system tweak_power
 goto menu_tweaks
 
 :tweak_stickykeys
-echo.
-echo %YELLOW%Disabling Sticky Keys ^& Filter Keys...%RESET%
-reg add "HKCU\Control Panel\Accessibility\StickyKeys" /v Flags /t REG_SZ /d 506 /f >nul 2>&1
-reg add "HKCU\Control Panel\Accessibility\Keyboard Response" /v Flags /t REG_SZ /d 122 /f >nul 2>&1
-reg add "HKCU\Control Panel\Accessibility\ToggleKeys" /v Flags /t REG_SZ /d 58 /f >nul 2>&1
-echo %GREEN%[OK] Sticky Keys Disabled. Mash your Shift key safely!%RESET%
-call :safe_pause
+call :run_system tweak_stickykeys
 goto menu_tweaks
 
 :tweak_p2p
-echo.
-echo %YELLOW%Disabling P2P Windows Updates (Delivery Optimization)...%RESET%
-reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config" /v DODownloadMode /t REG_DWORD /d 0 /f >nul 2>&1
-reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization" /v DODownloadMode /t REG_DWORD /d 0 /f >nul 2>&1
-echo %GREEN%[OK] P2P Updates Disabled! Windows will no longer upload updates from your PC.%RESET%
-call :safe_pause
+call :run_system tweak_p2p
 goto menu_tweaks
 
 :tweak_all
-echo.
-echo %YELLOW%Applying ALL Performance ^& UI Tweaks... Please wait.%RESET%
-reg add "HKCU\Control Panel\Desktop" /v MenuShowDelay /t REG_SZ /d 10 /f >nul 2>&1
-reg add "HKCU\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32" /f /ve >nul 2>&1
-taskkill /f /im explorer.exe >nul 2>&1
-start explorer.exe
-reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\Personalization" /v NoLockScreen /t REG_DWORD /d 1 /f >nul 2>&1
-reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects" /v VisualFXSetting /t REG_DWORD /d 2 /f >nul 2>&1
-reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile" /v NetworkThrottlingIndex /t REG_DWORD /d 4294967295 /f >nul 2>&1
-reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile" /v SystemResponsiveness /t REG_DWORD /d 0 /f >nul 2>&1
-reg add "HKCU\Software\Policies\Microsoft\Windows\Explorer" /v DisableSearchBoxSuggestions /t REG_DWORD /d 1 /f >nul 2>&1
-reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Search" /v BingSearchEnabled /t REG_DWORD /d 0 /f >nul 2>&1
-taskkill /f /im explorer.exe >nul 2>&1
-start explorer.exe
-sc config "SysMain" start=disabled >nul 2>&1
-net stop "SysMain" >nul 2>&1
-reg add "HKCU\System\GameConfigStore" /v GameDVR_Enabled /t REG_DWORD /d 0 /f >nul 2>&1
-reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\GameDVR" /v AllowGameDVR /t REG_DWORD /d 0 /f >nul 2>&1
-reg add "HKCU\Control Panel\Mouse" /v MouseSpeed /t REG_SZ /d 0 /f >nul 2>&1
-reg add "HKCU\Control Panel\Mouse" /v MouseThreshold1 /t REG_SZ /d 0 /f >nul 2>&1
-reg add "HKCU\Control Panel\Mouse" /v MouseThreshold2 /t REG_SZ /d 0 /f >nul 2>&1
-powercfg -h off >nul 2>&1
-reg add "HKLM\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity" /v Enabled /t REG_DWORD /d 0 /f >nul 2>&1
-set "GUID="
-for /f "delims=" %%a in ('powershell -NoProfile -Command "(powercfg -duplicatescheme e9a42b02-d5df-448d-aa00-03f14749eb61 | Select-String -Pattern '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}').Matches.Value"') do set "GUID=%%a"
-if not "%GUID%"=="" (
-    powercfg -setactive %GUID% >nul 2>&1
-    if not exist "C:\WinRTP" mkdir "C:\WinRTP" >nul 2>&1
-    echo %GUID%>> "C:\WinRTP\UltimateGUIDs.txt"
-)
-
-echo %GREEN%[OK] ALL Recommended Tweaks Applied Successfully!%RESET%
-echo %WHITE%(Note: Please restart your PC for all changes to take full effect).%RESET%
-call :safe_pause
+call :run_system tweak_all
 goto menu_tweaks
 
 :tweak_restore
-cls
-echo %CYAN%====================================================%RESET%
-echo %RED%           Restoring Windows Default Settings%RESET%
-echo %CYAN%====================================================%RESET%
-echo %WHITE%Reverting all tweaks back to their original factory state...%RESET%
-echo.
-
-reg add "HKCU\Control Panel\Desktop" /v MenuShowDelay /t REG_SZ /d 400 /f >nul 2>&1
-
-reg delete "HKCU\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}" /f >nul 2>&1
-
-reg delete "HKLM\SOFTWARE\Policies\Microsoft\Windows\Personalization" /v NoLockScreen /f >nul 2>&1
-
-reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects" /v VisualFXSetting /t REG_DWORD /d 0 /f >nul 2>&1
-
-reg add "HKCU\Control Panel\Accessibility\StickyKeys" /v Flags /t REG_SZ /d 510 /f >nul 2>&1
-reg add "HKCU\Control Panel\Accessibility\Keyboard Response" /v Flags /t REG_SZ /d 126 /f >nul 2>&1
-reg add "HKCU\Control Panel\Accessibility\ToggleKeys" /v Flags /t REG_SZ /d 62 /f >nul 2>&1
-
-reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile" /v NetworkThrottlingIndex /t REG_DWORD /d 10 /f >nul 2>&1
-reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile" /v SystemResponsiveness /t REG_DWORD /d 20 /f >nul 2>&1
-
-reg delete "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config" /v DODownloadMode /f >nul 2>&1
-reg delete "HKLM\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization" /v DODownloadMode /f >nul 2>&1
-
-reg delete "HKCU\Software\Policies\Microsoft\Windows\Explorer" /v DisableSearchBoxSuggestions /f >nul 2>&1
-reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Search" /v BingSearchEnabled /f >nul 2>&1
-
-sc config "SysMain" start=auto >nul 2>&1
-net start "SysMain" >nul 2>&1
-
-reg add "HKCU\System\GameConfigStore" /v GameDVR_Enabled /t REG_DWORD /d 1 /f >nul 2>&1
-reg delete "HKLM\SOFTWARE\Policies\Microsoft\Windows\GameDVR" /v AllowGameDVR /f >nul 2>&1
-
-reg add "HKCU\Control Panel\Mouse" /v MouseSpeed /t REG_SZ /d 1 /f >nul 2>&1
-reg add "HKCU\Control Panel\Mouse" /v MouseThreshold1 /t REG_SZ /d 6 /f >nul 2>&1
-reg add "HKCU\Control Panel\Mouse" /v MouseThreshold2 /t REG_SZ /d 10 /f >nul 2>&1
-
-powercfg -h on >nul 2>&1
-
-reg add "HKLM\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity" /v Enabled /t REG_DWORD /d 1 /f >nul 2>&1
-
-powercfg -setactive 381b4222-f694-41f0-9685-ff5bb260df2e >nul 2>&1
-
-echo %WHITE%Removing Ultimate Performance profiles...%RESET%
-if exist "C:\WinRTP\UltimateGUIDs.txt" (
-    for /f "delims=" %%i in (C:\WinRTP\UltimateGUIDs.txt) do (
-        powercfg -delete %%i >nul 2>&1
-    )
-    del /q "C:\WinRTP\UltimateGUIDs.txt" >nul 2>&1
-)
-
-taskkill /f /im explorer.exe >nul 2>&1
-start explorer.exe
-
-echo.
-echo %GREEN%[OK] All Windows Defaults Restored Successfully!%RESET%
-echo %WHITE%(Note: Please restart your PC to ensure all services return to normal).%RESET%
-call :safe_pause
+call :run_system tweak_restore
 goto menu_tweaks
 
-
 :wo_win_activate
+set "WRTP_RC=2"
 cls
 echo %CYAN%====================================================%RESET%
 echo %GREEN%                 Activate Windows%RESET%
@@ -3605,6 +1687,7 @@ set /p "WO_WINKEY=%YELLOW%Enter your Windows product key (B=Back): %RESET%"
 
 if /i "%WO_WINKEY%"=="B" goto menu_windows_office
 if not defined WO_WINKEY goto menu_windows_office
+call :wo_check_key WO_WINKEY || goto menu_windows_office
 
 echo.
 choice /c YN /n /m "Activate Windows now? (Y=Activate / N=Cancel): "
@@ -3616,7 +1699,7 @@ echo %YELLOW%Installing Windows product key...%RESET%
 echo.
 
 <nul set /p "=%GREEN%"
-cscript //nologo "%windir%\system32\slmgr.vbs" /ipk %WO_WINKEY%
+cscript //nologo "%SystemRoot%\System32\slmgr.vbs" /ipk %WO_WINKEY%
 set "WO_IPK_RESULT=%ERRORLEVEL%"
 <nul set /p "=%RESET%"
 
@@ -3626,6 +1709,7 @@ if not "%WO_IPK_RESULT%"=="0" (
     echo %YELLOW%The key may be invalid or not compatible with this Windows edition.%RESET%
     echo.
     set "WO_WINKEY="
+    set "WRTP_RC=1"
     call :safe_pause
     goto menu_windows_office
 )
@@ -3633,11 +1717,12 @@ if not "%WO_IPK_RESULT%"=="0" (
 echo %YELLOW%Activating Windows...%RESET%
 echo.
 
-cscript //nologo "%windir%\system32\slmgr.vbs" /ato
+cscript //nologo "%SystemRoot%\System32\slmgr.vbs" /ato
 set "WO_ATO_RESULT=%ERRORLEVEL%"
 
-
+set "WRTP_RC=0"
 if not "%WO_ATO_RESULT%"=="0" (
+    set "WRTP_RC=4"
     echo %RED%[X] Windows activation did not complete successfully.%RESET%
     echo %YELLOW%The product key is installed, but Windows could not activate it.%RESET%
     echo.
@@ -3661,7 +1746,6 @@ echo.
 call :safe_pause
 goto menu_windows_office
 
-
 :wo_win_cancel_activation
 echo.
 echo %YELLOW%Activation cancelled.%RESET%
@@ -3674,6 +1758,7 @@ call :safe_pause
 goto menu_windows_office
 
 :wo_win_convert
+set "WRTP_RC=2"
 cls
 echo %CYAN%====================================================%RESET%
 echo %GREEN%              Change Windows Edition%RESET%
@@ -3687,13 +1772,13 @@ set "WO_BEFORE_NAME=%WO_CURRENT_NAME%"
 
 echo.
 
-set "WO_TARGETS_FILE=%TEMP%\WinRTP_windows_targets_%RANDOM%.txt"
+set "WO_TARGETS_FILE=%WRTP_TMP%\windows_targets_%RANDOM%.txt"
 set "WO_TARGET_COUNT=0"
 set "WO_TARGET_ID="
 set "WO_TARGET_NAME="
 set "WO_WINKEY="
 
-dism /online /Get-TargetEditions > "%WO_TARGETS_FILE%" 2>&1
+dism /English /online /Get-TargetEditions > "%WO_TARGETS_FILE%" 2>&1
 
 echo %CYAN%Available Target Editions:%RESET%
 echo.
@@ -3726,7 +1811,10 @@ if not defined WO_WINKEY goto wo_invalid_target
 echo.
 echo %WHITE%Selected Target:%RESET% %GREEN%%WO_TARGET_NAME%%RESET%
 echo.
-echo %YELLOW%The matching Microsoft public KMS client key will be applied automatically.%RESET%
+echo %YELLOW%This uses the public volume key (KMS client key) that Microsoft lists for this edition.%RESET%
+echo %YELLOW%It changes the edition but it is not a licence. If this Windows is activated now, it is not%RESET%
+echo %YELLOW%activated any more afterwards, unless you own a licence for the new edition or your company%RESET%
+echo %YELLOW%has a KMS server. With a key of your own, choose C in the list instead.%RESET%
 echo.
 
 choice /c YN /n /m "Apply this edition change now? (Y/N): "
@@ -3739,6 +1827,8 @@ echo.
 
 changepk.exe /ProductKey %WO_WINKEY%
 set "WO_CHANGE_RESULT=%ERRORLEVEL%"
+set "WRTP_RC=3"
+if not "%WO_CHANGE_RESULT%"=="0" set "WRTP_RC=1"
 
 echo.
 echo %CYAN%----------------------------------------------------%RESET%
@@ -3748,6 +1838,7 @@ echo %CYAN%----------------------------------------------------%RESET%
 call :wo_show_current_edition
 
 if /i "%WO_CURRENT_SKU%"=="%WO_TARGET_ID%" (
+    set "WRTP_RC=0"
     echo %GREEN%[OK] Windows edition changed successfully.%RESET%
 	echo.
     echo %WHITE%Previous Edition:%RESET% %WO_BEFORE_NAME%
@@ -3781,74 +1872,46 @@ call :safe_pause
 goto menu_windows_office
 
 :wo_custom_edition_key
+set "WRTP_RC=2"
 cls
 echo %CYAN%====================================================%RESET%
 echo %GREEN%             Custom Windows Product Key%RESET%
 echo %CYAN%====================================================%RESET%
 echo.
-
 call :wo_show_current_edition
-
 echo.
 echo %WHITE%Enter your own Windows product key.%RESET%
 echo %YELLOW%Windows will determine whether the key supports an edition change.%RESET%
 echo.
-
 set "WO_CUSTOM_KEY="
 set /p "WO_CUSTOM_KEY=%YELLOW%Product Key (B=Back): %RESET%"
-
 if not defined WO_CUSTOM_KEY goto wo_win_convert
-
-powershell.exe -NoProfile -Command "$k=$env:WO_CUSTOM_KEY; if($k -ieq 'B'){exit 2}; if($k -match '^[A-Za-z0-9]{5}(-[A-Za-z0-9]{5}){4}$'){exit 0}; exit 1" >nul 2>&1
-set "WO_CUSTOM_CHECK=%ERRORLEVEL%"
-
-if "%WO_CUSTOM_CHECK%"=="2" (
-    set "WO_CUSTOM_KEY="
-    set "WO_CUSTOM_CHECK="
-    goto wo_win_convert
-)
-
-if not "%WO_CUSTOM_CHECK%"=="0" (
-    echo.
-    echo %RED%[X] Invalid product key format.%RESET%
-    echo %YELLOW%Expected: XXXXX-XXXXX-XXXXX-XXXXX-XXXXX%RESET%
-    echo.
-    set "WO_CUSTOM_KEY="
-    set "WO_CUSTOM_CHECK="
-    call :safe_pause
-    goto wo_custom_edition_key
-)
-
-set "WO_CUSTOM_CHECK="
-
+if /i "%WO_CUSTOM_KEY%"=="B" goto wo_win_convert
+call :wo_check_key WO_CUSTOM_KEY || goto wo_custom_edition_key
 echo.
 echo %WHITE%The product key format is correct.%RESET%
 echo %YELLOW%Windows will decide whether the key is valid and compatible with this edition.%RESET%
 echo.
-
 choice /c YN /n /m "Apply this product key and attempt edition change? (Y/N): "
-
 if errorlevel 2 (
     set "WO_CUSTOM_KEY="
     goto wo_win_convert
 )
-
 echo.
 echo %YELLOW%Applying custom Windows product key...%RESET%
 echo.
-
 changepk.exe /ProductKey %WO_CUSTOM_KEY%
 set "WO_CHANGE_RESULT=%ERRORLEVEL%"
-
+set "WRTP_RC=3"
+if not "%WO_CHANGE_RESULT%"=="0" set "WRTP_RC=1"
 echo.
 echo %CYAN%----------------------------------------------------%RESET%
 echo %WHITE%Windows Edition After The Attempt:%RESET%
 echo %CYAN%----------------------------------------------------%RESET%
 echo.
-
 call :wo_show_current_edition
-
 if /i not "%WO_CURRENT_SKU%"=="%WO_BEFORE_SKU%" (
+    set "WRTP_RC=0"
     echo %GREEN%[OK] Windows edition changed successfully.%RESET%
     echo.
     echo %WHITE%Previous Edition:%RESET% %WO_BEFORE_NAME%
@@ -3866,15 +1929,12 @@ if /i not "%WO_CURRENT_SKU%"=="%WO_BEFORE_SKU%" (
         echo %WHITE%Current Edition:%RESET% %GREEN%%WO_CURRENT_NAME%%RESET%
     )
 )
-
 echo.
 call :wo_show_windows_summary
-
 set "WO_CUSTOM_KEY="
 set "WO_CHANGE_RESULT="
 set "WO_BEFORE_SKU="
 set "WO_BEFORE_NAME="
-
 echo.
 call :safe_pause
 goto menu_windows_office
@@ -3891,7 +1951,6 @@ set "WO_TARGET_CHOICE="
 echo.
 call :safe_pause
 goto menu_windows_office
-
 
 :wo_conversion_cancelled
 echo.
@@ -3974,6 +2033,7 @@ if /i "%WO_CANDIDATE_ID%"=="EnterpriseSN" set "WO_WINKEY=92NFX-8DJQP-P6BBQ-THF9C
 exit /b
 
 :wo_office_convert
+set "WRTP_RC=2"
 cls
 echo %CYAN%====================================================%RESET%
 echo %GREEN%        Change Office License Type / Edition%RESET%
@@ -4087,6 +2147,7 @@ if errorlevel 2 goto wo_office_convert
 if errorlevel 1 goto wo_office_convert_prepare
 
 :wo_office_convert_prepare
+set "WRTP_RC=1"
 cls
 echo %CYAN%====================================================%RESET%
 echo %GREEN%            Preparing Office Conversion%RESET%
@@ -4110,7 +2171,7 @@ if not defined WO_OFFICE_ARCH (
     echo %RED%[X] Could not detect the installed Office architecture.%RESET%
     echo.
     call :safe_pause
-    goto wo_office_convert
+    goto menu_windows_office
 )
 
 echo %WHITE%Office Architecture:%RESET% %GREEN%%WO_OFFICE_ARCH%-bit%RESET%
@@ -4130,7 +2191,7 @@ if not defined WO_OFFICE_ROOT (
     echo %RED%[X] Could not locate the installed Office applications.%RESET%
     echo.
     call :safe_pause
-    goto wo_office_convert
+    goto menu_windows_office
 )
 
 set "WO_HAS_WORD="
@@ -4189,7 +2250,8 @@ if defined WO_OFFICE_EXCLUDE_LIST (
 
 echo.
 :wo_office_build_xml
-set "WO_OFFICE_XML=%TEMP%\WinRTP_Office_Convert_%RANDOM%.xml"
+set "WRTP_RC=1"
+set "WO_OFFICE_XML=%WRTP_TMP%\Office_Convert_%RANDOM%.xml"
 
 (
 echo ^<Configuration^>
@@ -4219,12 +2281,12 @@ echo.
 echo %WHITE%Configuration File:%RESET%
 echo %GREEN%%WO_OFFICE_XML%%RESET%
 echo.
-set "WO_ODT_DIR=%TEMP%\WinRTP_ODT_%RANDOM%"
+set "WO_ODT_DIR=%WRTP_TMP%\ODT_%RANDOM%"
 set "WO_ODT_PACKAGE=%WO_ODT_DIR%\OfficeDeploymentTool.exe"
 set "WO_ODT_SETUP=%WO_ODT_DIR%\setup.exe"
 
 if not exist "%WO_ODT_DIR%" mkdir "%WO_ODT_DIR%"
-where winget >nul 2>&1
+call :find_winget
 
 if errorlevel 1 (
     echo.
@@ -4235,16 +2297,16 @@ if errorlevel 1 (
 	call :wo_cleanup_office_temp
 	
     call :safe_pause
-    goto wo_office_convert
+    goto menu_windows_office
 )
 
 echo.
 echo %YELLOW%Downloading the latest Office Deployment Tool from Microsoft...%RESET%
 echo.
 
-winget download --id Microsoft.OfficeDeploymentTool --exact --download-directory "%WO_ODT_DIR%" --accept-package-agreements --accept-source-agreements --disable-interactivity
+"%WRTP_WINGET%" download --id Microsoft.OfficeDeploymentTool --exact --download-directory "%WO_ODT_DIR%" --accept-package-agreements --accept-source-agreements --disable-interactivity
 
-if errorlevel 1 (
+if not "%errorlevel%"=="0" (
     echo.
     echo %RED%[X] Failed to download Office Deployment Tool.%RESET%
     echo.
@@ -4252,7 +2314,7 @@ if errorlevel 1 (
     call :wo_cleanup_office_temp
 
     call :safe_pause
-    goto wo_office_convert
+    goto menu_windows_office
 )
 
 set "WO_ODT_PACKAGE="
@@ -4269,7 +2331,7 @@ if not defined WO_ODT_PACKAGE (
     call :wo_cleanup_office_temp
 
     call :safe_pause
-    goto wo_office_convert
+    goto menu_windows_office
 )
 
 echo.
@@ -4289,7 +2351,7 @@ if not exist "%WO_ODT_SETUP%" (
     call :wo_cleanup_office_temp
 
     call :safe_pause
-    goto wo_office_convert
+    goto menu_windows_office
 )
 
 echo %GREEN%[OK] Office Deployment Tool extracted successfully.%RESET%
@@ -4306,6 +2368,8 @@ echo.
 
 "%WO_ODT_SETUP%" /configure "%WO_OFFICE_XML%"
 set "WO_ODT_RESULT=%ERRORLEVEL%"
+set "WRTP_RC=0"
+if not "%WO_ODT_RESULT%"=="0" set "WRTP_RC=1"
 
 echo.
 
@@ -4322,9 +2386,10 @@ echo.
 call :wo_cleanup_office_temp
 
 call :safe_pause
-goto wo_office_convert
+goto menu_windows_office
 
 :wo_office_uninstall
+set "WRTP_RC=2"
 cls
 echo %CYAN%====================================================%RESET%
 echo %RED%          Uninstall Microsoft Office Completely%RESET%
@@ -4371,8 +2436,8 @@ choice /c YN /n /m "Continue with complete Office removal? (Y/N): "
 if errorlevel 2 goto menu_windows_office
 if errorlevel 1 goto wo_office_uninstall_prepare
 
-
 :wo_office_uninstall_prepare
+set "WRTP_RC=1"
 cls
 echo %CYAN%====================================================%RESET%
 echo %RED%             Preparing Office Removal%RESET%
@@ -4383,7 +2448,7 @@ echo %WHITE%Detected Product(s):%RESET%
 echo %GREEN%%WO_UNINSTALL_PRODUCT_IDS%%RESET%
 echo.
 
-set "WO_UNINSTALL_XML=%TEMP%\WinRTP_Office_Uninstall_%RANDOM%.xml"
+set "WO_UNINSTALL_XML=%WRTP_TMP%\Office_Uninstall_%RANDOM%.xml"
 
 (
 echo ^<Configuration^>
@@ -4397,13 +2462,13 @@ echo %WHITE%Configuration File:%RESET%
 echo %GREEN%%WO_UNINSTALL_XML%%RESET%
 echo.
 
-set "WO_UNINSTALL_ODT_DIR=%TEMP%\WinRTP_ODT_Uninstall_%RANDOM%"
+set "WO_UNINSTALL_ODT_DIR=%WRTP_TMP%\ODT_Uninstall_%RANDOM%"
 set "WO_UNINSTALL_ODT_PACKAGE="
 set "WO_UNINSTALL_ODT_SETUP=%WO_UNINSTALL_ODT_DIR%\setup.exe"
 
 if not exist "%WO_UNINSTALL_ODT_DIR%" mkdir "%WO_UNINSTALL_ODT_DIR%"
 
-where winget >nul 2>&1
+call :find_winget
 
 if errorlevel 1 (
     echo.
@@ -4420,9 +2485,9 @@ if errorlevel 1 (
 echo %YELLOW%Downloading the latest Office Deployment Tool from Microsoft...%RESET%
 echo.
 
-winget download --id Microsoft.OfficeDeploymentTool --exact --download-directory "%WO_UNINSTALL_ODT_DIR%" --accept-package-agreements --accept-source-agreements --disable-interactivity
+"%WRTP_WINGET%" download --id Microsoft.OfficeDeploymentTool --exact --download-directory "%WO_UNINSTALL_ODT_DIR%" --accept-package-agreements --accept-source-agreements --disable-interactivity
 
-if errorlevel 1 (
+if not "%errorlevel%"=="0" (
     echo.
     echo %RED%[X] Failed to download Office Deployment Tool.%RESET%
     echo.
@@ -4485,6 +2550,8 @@ echo.
 pushd "%WO_UNINSTALL_ODT_DIR%"
 setup.exe /configure "%WO_UNINSTALL_XML%"
 set "WO_UNINSTALL_RESULT=%ERRORLEVEL%"
+set "WRTP_RC=0"
+if not "%WO_UNINSTALL_RESULT%"=="0" set "WRTP_RC=1"
 popd
 
 echo.
@@ -4601,7 +2668,6 @@ call :wo_match_office_pair "%WO_MAP_TEST_ID%" "Word2024" "Word 2024" "PerpetualV
 
 exit /b
 
-
 :wo_match_office_pair
 
 if /i "%~1"=="%~2Volume" (
@@ -4638,6 +2704,7 @@ call set "WO_OFFICE_TARGET_CHANNEL=%%WO_MAP_CHANNEL_%~1%%"
 exit /b
 
 :wo_office_activate
+set "WRTP_RC=2"
 cls
 echo %CYAN%====================================================%RESET%
 echo %GREEN%             Activate Microsoft Office%RESET%
@@ -4669,6 +2736,16 @@ set /p "WO_OFFICEKEY=%YELLOW%Enter your Office volume-license key (B=Back): %RES
 
 if /i "%WO_OFFICEKEY%"=="B" goto menu_windows_office
 if not defined WO_OFFICEKEY goto menu_windows_office
+call :wo_check_key WO_OFFICEKEY || goto menu_windows_office
+
+echo.
+:: Asked before the key goes in. Taking a key out again could remove the one that Office works with now.
+choice /c YN /n /m "Install this key and activate Office now? (Y/N): "
+
+if errorlevel 2 (
+    set "WO_OFFICEKEY="
+    goto menu_windows_office
+)
 
 echo.
 echo %YELLOW%Installing Office product key...%RESET%
@@ -4677,16 +2754,11 @@ echo.
 cscript //nologo "%WO_OSPP%" /inpkey:%WO_OFFICEKEY%
 
 echo.
-
-choice /c YN /n /m "Activate Office now? (Y=Activate / N=Cancel): "
-
-if errorlevel 2 goto wo_office_activation_declined
-
-echo.
 echo %YELLOW%Activating Microsoft Office...%RESET%
 echo.
 
 cscript //nologo "%WO_OSPP%" /act
+set "WRTP_RC=9"
 
 echo.
 echo %CYAN%----------------------------------------------------%RESET%
@@ -4702,31 +2774,8 @@ echo.
 call :safe_pause
 goto menu_windows_office
 
-
-:wo_office_activation_declined
-set "WO_LAST5=%WO_OFFICEKEY:~-5%"
-
-echo.
-echo %YELLOW%Activation cancelled.%RESET%
-echo %WHITE%Removing the just-entered key ending in %WO_LAST5% to restore the previous state...%RESET%
-echo.
-
-cscript //nologo "%WO_OSPP%" /unpkey:%WO_LAST5%
-
-echo.
-echo %WHITE%Current Office License Status:%RESET%
-echo.
-
-cscript //nologo "%WO_OSPP%" /dstatus
-
-set "WO_OFFICEKEY="
-set "WO_LAST5="
-
-echo.
-call :safe_pause
-goto menu_windows_office
-
 :wo_win_remove_key
+set "WRTP_RC=2"
 cls
 echo %CYAN%====================================================%RESET%
 echo %RED%         Remove Installed Windows Product Key%RESET%
@@ -4749,10 +2798,13 @@ echo.
 echo %YELLOW%Removing Windows product key...%RESET%
 echo.
 
-cscript //nologo "%windir%\system32\slmgr.vbs" /upk
+cscript //nologo "%SystemRoot%\System32\slmgr.vbs" /upk
+set "slmgr_rc=%errorlevel%"
+set "WRTP_RC=0"
+if not "%slmgr_rc%"=="0" set "WRTP_RC=1"
 
 echo.
-cscript //nologo "%windir%\system32\slmgr.vbs" /cpky
+cscript //nologo "%SystemRoot%\System32\slmgr.vbs" /cpky
 
 echo.
 echo %CYAN%----------------------------------------------------%RESET%
@@ -4767,6 +2819,7 @@ call :safe_pause
 goto menu_windows_office
 
 :wo_office_remove_key
+set "WRTP_RC=2"
 cls
 echo %CYAN%====================================================%RESET%
 echo %RED%         Remove Detected Office Product Keys%RESET%
@@ -4799,6 +2852,7 @@ for /f "tokens=8" %%K in ('cscript //nologo "%WO_OSPP%" /dstatus ^| findstr /i /
     echo.
     echo Removing detected Office key ending in %%K...
     cscript //nologo "%WO_OSPP%" /unpkey:%%K
+    set "WRTP_RC=9"
 )
 
 if not defined WO_FOUND_OFFICE_KEY (
@@ -4818,7 +2872,19 @@ echo.
 call :safe_pause
 goto menu_windows_office
 
+:wo_check_key
+:: A key has five groups of five letters and digits. Nothing else is passed on to Windows.
+powershell.exe -NoProfile -Command "if ([Environment]::GetEnvironmentVariable('%~1').Trim() -match '^[A-Za-z0-9]{5}(-[A-Za-z0-9]{5}){4}$') { exit 0 }; exit 1" >nul 2>&1
+if not errorlevel 1 exit /b 0
+set "%~1="
+echo.
+echo %RED%[X] This is not a product key.%RESET% A key looks like this: XXXXX-XXXXX-XXXXX-XXXXX-XXXXX
+set "WRTP_RC=2"
+call :safe_pause
+exit /b 1
+
 :wo_no_ospp
+set "WRTP_RC=1"
 echo.
 echo %RED%[X] Could not find OSPP.VBS in common Office installation folders.%RESET%
 echo.
@@ -4883,7 +2949,7 @@ echo %WHITE%Current Edition:%RESET% %GREEN%%WO_CURRENT_NAME%%RESET%
 exit /b
 
 :wo_show_windows_summary
-cscript //nologo "%windir%\system32\slmgr.vbs" /dlv | findstr /i /c:"Name:" /c:"Description:" /c:"Product Key Channel:" /c:"License Status:"
+cscript //nologo "%SystemRoot%\System32\slmgr.vbs" /dlv | findstr /i /c:"Name:" /c:"Description:" /c:"Product Key Channel:" /c:"License Status:"
 
 if errorlevel 1 (
     echo %YELLOW%Windows license summary unavailable.%RESET%
@@ -4893,6 +2959,8 @@ if errorlevel 1 (
 exit /b
 
 :safe_pause
+:: The window reads the result here, in case the person closes this console instead of pressing a key
+if defined WRTP_GUI if defined WINRTP_RESULT >"%WRTP_TMP%\result_%WINRTP_RESULT%.txt" echo %WRTP_RC%
 echo.
 echo %CYAN%----------------------------------------------------%RESET%
 echo %YELLOW%Press any key to continue...%RESET%
@@ -4908,7 +2976,7 @@ echo %GREEN%                 About ^& Contact%RESET%
 echo %CYAN%====================================================%RESET%
 echo.
 echo %YELLOW%        Created By Eng / Khaled Shahien%RESET%
-echo %WHITE%Version:%RESET% 2.2 GUI Edition
+echo %WHITE%Version:%RESET% %WRTP_VERSION% GUI Edition
 echo.
 set "about_any="
 if defined C_WHATSAPP  set "about_any=1" & echo %GREEN%[1]%RESET% WhatsApp  : %C_WHATSAPP%
@@ -4925,59 +2993,84 @@ echo %RED%[0]%RESET% Back to Main Menu
 echo %CYAN%----------------------------------------------------%RESET%
 set "about_ch="
 set /p "about_ch=%YELLOW%Choose a link to open: %RESET%"
-if "%about_ch%"=="1" if defined C_WHATSAPP  start "" "%C_WHATSAPP%"
-if "%about_ch%"=="2" if defined C_FACEBOOK  start "" "%C_FACEBOOK%"
-if "%about_ch%"=="3" if defined C_INSTAGRAM start "" "%C_INSTAGRAM%"
-if "%about_ch%"=="4" if defined C_LINKEDIN  start "" "%C_LINKEDIN%"
-if "%about_ch%"=="5" if defined C_GITHUB    start "" "%C_GITHUB%"
-if "%about_ch%"=="6" if defined C_UPWORK    start "" "%C_UPWORK%"
-if "%about_ch%"=="7" if defined C_YOUTUBE   start "" "%C_YOUTUBE%"
-if "%about_ch%"=="8" if defined C_EMAIL     start "" "mailto:%C_EMAIL%"
+if "%about_ch%"=="1" if defined C_WHATSAPP  "%SystemRoot%\explorer.exe" "%C_WHATSAPP%"
+if "%about_ch%"=="2" if defined C_FACEBOOK  "%SystemRoot%\explorer.exe" "%C_FACEBOOK%"
+if "%about_ch%"=="3" if defined C_INSTAGRAM "%SystemRoot%\explorer.exe" "%C_INSTAGRAM%"
+if "%about_ch%"=="4" if defined C_LINKEDIN  "%SystemRoot%\explorer.exe" "%C_LINKEDIN%"
+if "%about_ch%"=="5" if defined C_GITHUB    "%SystemRoot%\explorer.exe" "%C_GITHUB%"
+if "%about_ch%"=="6" if defined C_UPWORK    "%SystemRoot%\explorer.exe" "%C_UPWORK%"
+if "%about_ch%"=="7" if defined C_YOUTUBE   "%SystemRoot%\explorer.exe" "%C_YOUTUBE%"
+if "%about_ch%"=="8" if defined C_EMAIL     "%SystemRoot%\explorer.exe" "mailto:%C_EMAIL%"
 if "%about_ch%"=="0" goto menu
 goto about
 
 :: --- CALL FUNCTIONS ---
 
-:show_users_list
-echo %WHITE%Current Users on this PC:%RESET%
-net user | findstr /V "Command The"
-echo.
-exit /b
+:find_winget
+:: Sets WRTP_WINGET to the full path of Winget in Program Files. The short name "winget" belongs to a folder
+:: that every program of the person can write to.
+if defined WRTP_WINGET exit /b 0
+for /f "delims=" %%W in ('powershell -NoProfile -ExecutionPolicy Bypass -Command ". ($env:WRTP_DIR + 'WinRTP-Core.ps1'); Get-WrtpWinget"') do set "WRTP_WINGET=%%W"
+if defined WRTP_WINGET exit /b 0
+exit /b 1
 
 :ensure_winget
-where winget >nul 2>&1
-if %errorlevel% equ 0 goto :eof
+:: Ends with 0 when Winget is ready. Callers go back to the menu when it is not.
+call :find_winget && exit /b 0
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0WinRTP-System.ps1" -Action get_winget
+set "WRTP_RC=%errorlevel%"
+if not "%WRTP_RC%"=="0" goto ensure_winget_failed
+:: It is ready now. The caller has not done anything yet, so the result stays "cancelled" until it does.
+set "WRTP_RC=2"
+call :find_winget && exit /b 0
+set "WRTP_RC=1"
+:ensure_winget_failed
+call :safe_pause
+exit /b 1
 
-echo %YELLOW%Winget (App Installer) is not found on this system.%RESET%
-echo %YELLOW%Attempting to install it automatically, please wait...%RESET%
+:winget_updated
+:: winget ends with an error when a single program could not be updated. Its errors are negative numbers, so
+:: "if errorlevel 1" would not see them.
+set "winget_rc=%errorlevel%"
+set "WRTP_RC=4"
+if "%winget_rc%"=="0" set "WRTP_RC=0"
+if "%winget_rc%"=="-1978335189" set "WRTP_RC=0"
+if "%winget_rc%"=="-1978334967" set "WRTP_RC=3"
+if "%winget_rc%"=="-1978334965" set "WRTP_RC=3"
+echo.
+if "%WRTP_RC%"=="0" echo %GREEN%[OK] All programs are up to date.%RESET%
+if "%WRTP_RC%"=="3" echo %YELLOW%[OK] Updated. Restart the PC to finish.%RESET%
+if "%WRTP_RC%"=="4" echo %YELLOW%[!] Some programs were not updated. Read the text above.%RESET%
+goto :eof
 
-echo %WHITE%Installing dependencies (1/3): VCLibs...%RESET%
-powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -Uri 'https://aka.ms/Microsoft.VCLibs.x64.14.00.Desktop.appx' -OutFile '%temp%\VCLibs.appx'; Add-AppxPackage -Path '%temp%\VCLibs.appx'" >nul 2>&1
-
-echo %WHITE%Installing dependencies (2/3): UI.Xaml...%RESET%
-powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -Uri 'https://github.com/microsoft/microsoft-ui-xaml/releases/download/v2.8.6/Microsoft.UI.Xaml.2.8.x64.appx' -OutFile '%temp%\UIXaml.appx'; Add-AppxPackage -Path '%temp%\UIXaml.appx'" >nul 2>&1
-
-echo %WHITE%Installing App Installer (3/3)...%RESET%
-powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -Uri 'https://github.com/microsoft/winget-cli/releases/download/v1.7.11132/Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle' -OutFile '%temp%\AppInstaller.msixbundle'; Add-AppxPackage -Path '%temp%\AppInstaller.msixbundle'" >nul 2>&1
-
-where winget >nul 2>&1
-if %errorlevel% neq 0 (
-    echo %RED%[X] Failed to install Winget automatically.%RESET%
-    echo %WHITE%Please install "App Installer" manually from the Microsoft Store, then try again.%RESET%
-    call :safe_pause
-    goto menu
-) else (
-    echo %GREEN%[OK] Winget installed successfully!%RESET%
-)
+:winget_result
+:: The codes of winget: https://github.com/microsoft/winget-cli/blob/master/doc/windows/package-manager/winget/returnCodes.md
+set "WRTP_RC=1"
+if "%~1"=="0" set "WRTP_RC=0"
+if "%~1"=="-1978335135" set "WRTP_RC=5"
+if "%~1"=="-1978335189" set "WRTP_RC=5"
+if "%~1"=="-1978334963" set "WRTP_RC=5"
+if "%~1"=="-1978334967" set "WRTP_RC=3"
+if "%~1"=="-1978334965" set "WRTP_RC=3"
+echo.
+if "%WRTP_RC%"=="0" echo %GREEN%[OK] Done.%RESET%
+if "%WRTP_RC%"=="3" echo %YELLOW%[OK] Done. Restart the PC to finish.%RESET%
+if "%WRTP_RC%"=="5" echo %GREEN%[OK] It is installed already and up to date.%RESET%
+if "%~1"=="-1978335215" echo %RED%[X] The downloaded file is not the one that its maker published, so Winget did not run it. Try again later.%RESET%& goto :eof
+if "%~1"=="-1978334966" echo %RED%[X] Restart the PC, then try again.%RESET%& goto :eof
+if "%WRTP_RC%"=="1" echo %RED%[X] Winget could not do it (code %~1). Check the ID and the internet connection.%RESET%
 goto :eof
 
 :install_pkg
 echo %YELLOW%Installing: %~1...%RESET%
-winget install --id "%~1" --silent --accept-source-agreements --accept-package-agreements --source winget >nul 2>&1
+"%WRTP_WINGET%" install --id "%~1" --silent --accept-source-agreements --accept-package-agreements --source winget >nul 2>&1
 set "pkg_rc=%errorlevel%"
 if "%pkg_rc%"=="0" goto :eof
 if "%pkg_rc%"=="-1978335135" goto :eof
 if "%pkg_rc%"=="-1978335189" goto :eof
+if "%pkg_rc%"=="-1978334963" goto :eof
+if "%pkg_rc%"=="-1978334967" set "pkg_restart=1" & goto :eof
+if "%pkg_rc%"=="-1978334965" set "pkg_restart=1" & goto :eof
 set /a fail_count+=1
 echo %RED%    [X] Failed: %~1%RESET%
 goto :eof
